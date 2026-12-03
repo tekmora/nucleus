@@ -8,7 +8,7 @@
 # install, so a local build compiles with the toolchain the matrix proved.
 # tests/test_builder_image.py keeps both in step; build-matrix.yml builds this image.
 
-FROM ubuntu:26.04@sha256:da6fc2be547864451aa253836dd926da33623312df4a9a243e35dc877c378a78
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 LABEL org.opencontainers.image.title="lusoris-kernel-builder" \
       org.opencontainers.image.description="The nucleus kernel build environment: ubuntu:26.04 with scripts/install-build-toolchain.sh" \
