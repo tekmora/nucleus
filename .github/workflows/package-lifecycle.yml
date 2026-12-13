@@ -171,7 +171,7 @@ jobs:
           STREAM: ${{ matrix.stream }}
           RELEASE_TAG: ${{ steps.select-releases.outputs.release_tag }}
           PREVIOUS_TAG: ${{ steps.select-releases.outputs.previous_tag }}
-          BUILD_IMAGE: ubuntu:26.04@sha256:da6fc2be547864451aa253836dd926da33623312df4a9a243e35dc877c378a78
+          BUILD_IMAGE: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
         run: |
           set -euo pipefail
           mounts=(-v "${GITHUB_WORKSPACE}:/src:ro" -v "${GITHUB_WORKSPACE}/assets/${RELEASE_TAG}:/release:ro")
