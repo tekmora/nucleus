@@ -253,8 +253,6 @@ def evaluate(
     others = [r for r in runs if r["name"] != self_name]
     if not others:
         return [f"no check run besides {self_name!r}; nothing was verified"]
-    if all(is_quota_limited(run) for run in others):
-        return ["only external review quota notices were reported; nothing was verified"]
     for run in others:
         conclusion = run["conclusion"]
         allowed_skip = conclusion == "skipped" and (
@@ -263,6 +261,8 @@ def evaluate(
         if conclusion == "success" or allowed_skip or is_quota_limited(run):
             continue
         problems.append(f"{run['name']}: {conclusion}")
+    if not problems and not any(run["conclusion"] == "success" for run in others):
+        return ["only skipped checks or quota notices were reported; nothing was verified"]
     return problems
 
 
@@ -322,8 +322,8 @@ def decide(
     return "success", _truncate(f"{len(checks)} check runs passed")
 
 
-def status_is_settled(repo: str, ref: str, context: str, timeout: float) -> bool:
-    """Whether the newest commit status on ref for context is already success or failure."""
+def latest_status(repo: str, ref: str, context: str, timeout: float) -> str | None:
+    """Return the newest status state for the requested commit and context."""
     out = _gh_api(
         [
             "--paginate",
@@ -336,9 +336,9 @@ def status_is_settled(repo: str, ref: str, context: str, timeout: float) -> bool
     entries = [json.loads(line) for line in out.splitlines() if line.strip()]
     matching = [s for s in entries if s.get("context") == context]
     if not matching:
-        return False
+        return None
     newest = max(matching, key=lambda s: s.get("id", 0))
-    return newest.get("state") in {"success", "failure"}
+    return newest.get("state")
 
 
 def post_status(
@@ -370,11 +370,6 @@ def post_status(
 def run_once(args: argparse.Namespace) -> int:
     """Evaluate required checks once and optionally post the commit status."""
     try:
-        if args.only_if_pending and status_is_settled(
-            args.repo, args.ref, args.self_name, args.fetch_timeout
-        ):
-            print(f"{args.ref}: {args.self_name} already settled; skipping")
-            return 0
         wf_runs = fetch_workflow_runs(args.repo, args.ref, args.fetch_timeout)
         check_runs = fetch(args.repo, args.ref, args.fetch_timeout)
         now_dt = _parse_iso(args.now) if args.now else datetime.now(UTC)
@@ -388,6 +383,11 @@ def run_once(args: argparse.Namespace) -> int:
             now_dt,
             set(args.ignore_checks),
         )
+        if args.only_if_pending and state in {"success", "failure"}:
+            previous = latest_status(args.repo, args.ref, args.self_name, args.fetch_timeout)
+            if previous == state:
+                print(f"{args.ref}: {args.self_name} already settled as {state}; skipping post")
+                return 0
     except (FetchError, ValueError, KeyError) as exc:
         description = _truncate(f"evaluation failed: {exc}")
         print(f"::error::{description}", file=sys.stderr)

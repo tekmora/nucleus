@@ -132,6 +132,8 @@ def test_every_conclusion_but_success_fails(conclusion):
 
 def test_a_detector_gated_scan_may_be_skipped_but_not_fail():
     skipped = [_run("Semgrep SAST", "skipped"), _run("Trivy Filesystem CVE Scan", "skipped")]
+    assert gate.evaluate(skipped, "required-checks", DETECTOR_GATED)
+    skipped.append(_run("REUSE lint", "success"))
     assert gate.evaluate(skipped, "required-checks", DETECTOR_GATED) == []
     failed = [_run("Semgrep SAST", "failure")]
     assert gate.evaluate(failed, "required-checks", DETECTOR_GATED) == ["Semgrep SAST: failure"]

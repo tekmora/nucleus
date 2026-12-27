@@ -1126,3 +1126,29 @@ def test_quota_notices_alone_cannot_verify_a_commit():
             checks, [], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
         )
         assert state != "success"
+
+
+def test_quota_and_allowed_skips_are_not_positive_verification():
+    checks = [_sourcery_quota_check(), _check("Semgrep SAST", "skipped", run_id=7)]
+    state, description = gate.decide(
+        checks, [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
+    )
+    assert state == "failure"
+    assert "nothing was verified" in description
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [("success", "failure", "failure"), ("failure", "success", "success")],
+)
+def test_sweep_replaces_stale_terminal_status(tmp_path, old, new, expected):
+    result, calls = _run_once_with_stub(
+        tmp_path,
+        wf_lines=json.dumps(_wf()) + "\n",
+        check_lines=json.dumps(_check("Sourcery review", new)) + "\n",
+        statuses_lines=json.dumps({"id": 8, "context": "required-checks", "state": old}) + "\n",
+        extra_args=["--only-if-pending"],
+    )
+    assert result.returncode == 0
+    [post] = [call for call in calls if "POST" in call]
+    assert f"state={expected}" in post

@@ -140,8 +140,9 @@ still post one; the ruleset's review and signature rules, not the status, stop t
 to at most 140 characters), and exits 0 whenever the status was posted so a failing pull request
 never paints the default branch's rollup red through `workflow_run`. If fetching or posting fails,
 the script attempts to post `pending` (`evaluation failed: ...`) and exits 1. On the scheduled
-sweep, `--only-if-pending` skips any commit whose newest `required-checks` status is already
-`success` or `failure`.
+sweep, `--only-if-pending` evaluates each head again and skips a duplicate post only when the
+newest `required-checks` status matches the new terminal result. A later review failure replaces
+an earlier success, and a passing rerun can clear a failure.
 
 In `--once` mode, `decide()` inspects both workflow runs and check runs for the commit SHA.
 Workflow runs of `required-aggregator.yml` are excluded (`--exclude-workflow`), and for each
@@ -180,7 +181,7 @@ quota shapes — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, 
 `Review rate limited`, and `output.summary` first line
 `"Result: Rate limited - Review rate limited"`). Any other conclusion, non-completed status,
 missing field, wrong app, wrong title or quota lookalike fails the gate. The gate also
-fails when it finds no other check run. `tests/test_required_checks_once.py` tests `decide()`,
+requires at least one successful check besides itself. Skips and quota notices alone cannot pass. `tests/test_required_checks_once.py` tests `decide()`,
 `is_quota_limited()` and `CHECK_RUNS_JQ` across positive, negative, pending, boundary (`bound` vs
 `bound + 1` s), never-finishing build, excluded workflow, ignored check-name, non-Actions pending,
 superseded-suite, downstream-skip, quota-lookalike and `gh api --jq` projection cases, plus
