@@ -29,7 +29,7 @@ For a stable version, `<kernelrelease>` is `<version>-lusoris<N>-<stream>` and `
 ## 2. Download
 
 ```bash
-gh release download <release-tag> -R tekmora/nucleus
+gh release download "<release-tag>" -R tekmora/nucleus
 ```
 
 The same files are on the release's page in the releases list.
@@ -46,15 +46,17 @@ cosign verify-blob --bundle SHA256SUMS.bundle --certificate-identity "https://gi
 
 `cosign` prints `Verified OK`. It refuses a `SHA256SUMS` with a changed byte, and a certificate that another workflow obtained.
 
-For builds under the former owner that used the reusable release workflow, the signer identity is `https://github.com/cordanaLLM/nucleus/.github/workflows/release-build.yml@refs/tags/<release-tag>`. The 20 legacy tags listed in `release-signers.json` (every kernel release published up to 2026-10-15) were built and signed directly by `.github/workflows/publish-release.yml` (`https://github.com/cordanaLLM/nucleus/.github/workflows/publish-release.yml@refs/tags/<release-tag>`). You can run `python3 scripts/release_signer_identity.py --repo cordanaLLM/nucleus --tag <release-tag>` to select the workflow for a tag signed under that owner.
+For builds under the former owner that used the reusable release workflow, the signer identity is `https://github.com/cordanaLLM/nucleus/.github/workflows/release-build.yml@refs/tags/<release-tag>`. The 20 legacy tags listed in `release-signers.json` (every kernel release published up to 2026-10-15) were built and signed directly by `.github/workflows/publish-release.yml` (`https://github.com/cordanaLLM/nucleus/.github/workflows/publish-release.yml@refs/tags/<release-tag>`). You can run `python3 scripts/release_signer_identity.py --repo tekmora/nucleus --tag "<release-tag>"` to select the workflow for a tag signed under that owner.
 
-To verify SLSA Build Level 3 build provenance for any published release artifact:
+Verify provenance against the repository that built the artifact. For a tag listed in `transfer.tags` in [release-signers.json](https://github.com/tekmora/nucleus/blob/main/release-signers.json), the signing repository is `cordanaLLM/nucleus`. The 20 legacy tags in `legacy_tags` predate provenance bundles.
+
+For a transferred release with an attestation, use the downloaded bundle and replace the file and stream placeholders:
 
 ```bash
-gh attestation verify <file> -R tekmora/nucleus
+gh attestation verify "<file>" -R cordanaLLM/nucleus --bundle "kernel-<stream>.provenance.sigstore.json"
 ```
 
-Offline, pass the release's own attestation bundle: `gh attestation verify <file> -R tekmora/nucleus --bundle kernel-<stream>.provenance.sigstore.json`. Releases among the 20 legacy tags carry no attestation.
+For releases built under Tekmora, use `-R tekmora/nucleus` instead. Select the expected owner before running the check. Stop on any failure. Then verify all downloaded files against the signed checksums:
 
 ```bash
 sha256sum -c SHA256SUMS

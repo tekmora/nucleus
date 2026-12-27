@@ -12,7 +12,7 @@ Nucleus builds Linux kernels from pinned upstream sources and packages them for 
 
 ## Preview a build
 
-From a Linux shell with Bash and Python 3, preview the mainstream x86-64 build without compiling a kernel.
+From a Linux shell with Bash, Python 3 and GNU Coreutils (including `nproc`), preview the mainstream x86-64 build without compiling a kernel.
 
 ```bash
 git clone https://github.com/tekmora/nucleus.git
@@ -26,15 +26,18 @@ The plan shows the kernel version from [versions.json](versions.json), the selec
 
 Choose a [kernel release](https://github.com/tekmora/nucleus/releases) tagged `v<version>-<stream>-lusoris<N>`. Tags starting with `nucleus-v` contain tooling, not kernel packages.
 
-For a kernel signed by the release build workflow before the move to Tekmora, replace `<release-tag>` with the selected tag and verify the checksum file before installing:
+In a new empty directory, download the assets for just one tag. For a kernel signed by the release build workflow before the move to Tekmora, replace `<release-tag>` with the selected tag and verify the checksum file before installing:
 
 ```bash
+gh release download "<release-tag>" -R tekmora/nucleus
 cosign verify-blob --bundle SHA256SUMS.bundle \
   --certificate-identity "https://github.com/cordanaLLM/nucleus/.github/workflows/release-build.yml@refs/tags/<release-tag>" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
+
+Stop if any check fails. On an amd64 Debian or Ubuntu host, install only the verified image and headers with `sudo dpkg -i linux-image-*.deb linux-headers-*.deb`.
 
 The [installation guide](docs/install.md) explains how to select the expected signer for older releases and releases built after the move. For a custom kernel, see the [packaging guide](docs/packaging.md) and [patch series](docs/patches.md).
 

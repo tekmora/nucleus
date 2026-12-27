@@ -25,7 +25,7 @@ Pick the path that matches your task:
 
 ## 2. First Result (Zero-Setup Dry Run)
 
-In a Linux checkout of [`tekmora/nucleus`](https://github.com/tekmora/nucleus) with `bash` and `python3`, inspect the complete build, module-signing, and artifact-gate plan without root privileges, network fetches, or kernel compilation:
+In a Linux checkout of [`tekmora/nucleus`](https://github.com/tekmora/nucleus) with `bash`, `python3` and `nproc` from GNU Coreutils, inspect the complete build, module-signing, and artifact-gate plan without root privileges, network fetches, or kernel compilation:
 
 ```bash
 git clone https://github.com/tekmora/nucleus.git
@@ -107,7 +107,7 @@ python3 scripts/versions_query.py list streams
 
 ### Compile Debian Kernel Packages
 
-Provision an Ubuntu 26.04 host or container (`sudo ./scripts/install-build-toolchain.sh --with-qemu`, or `make docker-builder`), then run `make build-kernel` with `DRY_RUN=false` (`DRY_RUN` defaults to `true` in the `Makefile`):
+On an Ubuntu 26.04 host, install the build tools with `sudo ./scripts/install-build-toolchain.sh --with-qemu`. In the same environment, run `make build-kernel` with `DRY_RUN=false` (`DRY_RUN` defaults to `true` in the `Makefile`):
 
 ```bash
 # Dry-run plan only (writes nothing)
@@ -151,7 +151,7 @@ Wrap a compiled kernel into an unsigned UEFI PE binary with `systemd-ukify` and 
 
 ### Run Local Quality Gates
 
-After installing `pip install --require-hashes -r requirements-test.txt` on Python 3.12+:
+Install ShellCheck, shfmt and actionlint on the host. With Python 3.12 or newer, run `python3 -m pip install --require-hashes -r requirements-test.txt` before running the checks.
 
 ```bash
 make lint

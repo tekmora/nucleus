@@ -28,7 +28,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATA = REPO_ROOT / "release-signers.json"
 EXPECTED_SCHEMA = "nucleus.release-signers.v1"
-KNOWN_KEYS = {"schema", "legacy_workflow", "workflow", "legacy_tags"}
+KNOWN_KEYS = {"schema", "legacy_workflow", "workflow", "legacy_tags", "transfer"}
 
 TAG_PATTERN = re.compile(r"^v[0-9][0-9A-Za-z.~-]*-[a-z]+-lusoris[1-9][0-9]{0,3}$")
 REPO_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -71,6 +71,19 @@ def load_signers_config(path: Path) -> dict[str, Any]:
     if not isinstance(legacy_tags, list) or not all(isinstance(t, str) for t in legacy_tags):
         raise ValueError("field 'legacy_tags' must be a list of strings")
 
+    transfer = data.get("transfer")
+    if not isinstance(transfer, dict) or set(transfer) != {"repository", "previous", "tags"}:
+        raise ValueError("invalid transfer record")
+    for field in ("repository", "previous"):
+        if not isinstance(transfer[field], str) or not REPO_PATTERN.fullmatch(transfer[field]):
+            raise ValueError("invalid transfer repository")
+    tags = transfer["tags"]
+    if not isinstance(tags, list) or not all(
+        isinstance(t, str) and TAG_PATTERN.fullmatch(t) for t in tags
+    ):
+        raise ValueError("invalid transferred kernel tags")
+    if not tags or len(tags) != len(set(tags)):
+        raise ValueError("empty or duplicate transferred kernel tags")
     return data
 
 
@@ -89,6 +102,15 @@ def resolve_signer_identity(
     config = load_signers_config(data_path)
     clean_server = server.rstrip("/")
     legacy_tags = set(config["legacy_tags"])
+
+    # Never infer the trusted owner from a downloaded bundle or retry with a different owner.
+    transfer = config["transfer"]
+    if (
+        clean_server == "https://github.com"
+        and repo == transfer["repository"]
+        and tag in transfer["tags"]
+    ):
+        repo = transfer["previous"]
 
     workflow = config["legacy_workflow"] if tag in legacy_tags else config["workflow"]
     return f"{clean_server}/{repo}/.github/workflows/{workflow}@refs/tags/{tag}"

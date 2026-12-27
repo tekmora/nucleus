@@ -278,3 +278,28 @@ def test_release_build_workflow_attestation_and_caller_permissions():
     assert publish_job["permissions"] == {"contents": "write"}
     assert "id-token" not in publish_job["permissions"]
     assert "attestations" not in publish_job["permissions"]
+
+
+@pytest.mark.parametrize(
+    ("repository", "tag", "signer"),
+    [
+        ("tekmora/nucleus", LEGACY_TAG, REPO),
+        ("tekmora/nucleus", "v7.2.11-mainstream-lusoris1", REPO),
+        ("tekmora/nucleus", "v7.2.11-mainstream-lusoris2", "tekmora/nucleus"),
+        ("example/nucleus", LEGACY_TAG, "example/nucleus"),
+    ],
+)
+def test_transfer_keeps_original_signer_only_for_recorded_tags(repository, tag, signer):
+    """The owner of a download need not have signed it, and forks keep their own identities."""
+    result = subprocess.run(
+        ["python3", str(SCRIPT), "--repo", repository, "--tag", tag],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    workflow = "publish-release.yml" if tag == LEGACY_TAG else "release-build.yml"
+    assert (
+        result.stdout.strip()
+        == f"https://github.com/{signer}/.github/workflows/{workflow}@refs/tags/{tag}"
+    )
