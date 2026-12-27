@@ -14,7 +14,9 @@ are dropped so obsolete or renamed jobs from earlier attempts do not block the g
 run with conclusion ``skipped`` is also accepted when its check suite belongs to a
 downstream-triggered workflow (event ``workflow_run`` or ``schedule``): matrix jobs in those
 workflows skip by design via an ``if:`` condition when their plan matrix is empty, while the
-workflow run's own conclusion still gates.
+workflow run's own conclusion still gates. Completed external review check runs that exhausted
+quota or hit a rate limit pass only on strict positive identification of app ID, app slug,
+check name, conclusion, output title and output summary (`is_quota_limited`).
 
 Usage: required_checks_gate.py --repo <owner/name> --ref <sha> --self <check name>
                                [--allow-skip <check name>]... [--interval s] [--timeout s]
@@ -39,6 +41,40 @@ import time
 from datetime import UTC, datetime
 
 STATUS_DESC_LIMIT = 140
+CHECK_RUNS_JQ = (
+    ".check_runs[] | {id, name, status, conclusion, completed_at, "
+    "check_suite: .check_suite.id, "
+    "app: {id: .app.id, slug: .app.slug}, "
+    "output: {title: .output.title, summary: .output.summary}}"
+)
+
+SOURCERY_APP_ID = 48477
+SOURCERY_APP_SLUG = "sourcery-ai"
+SOURCERY_CHECK_NAME = "Sourcery review"
+SOURCERY_SKIP_TITLE = "⏭️ Skipped"
+SOURCERY_QUOTA_SUMMARY = (
+    "You've used all 10,000 of your free open source reviewed lines for this month."
+)
+SOURCERY_QUOTA_IDENTITY = (
+    SOURCERY_APP_ID,
+    SOURCERY_APP_SLUG,
+    SOURCERY_CHECK_NAME,
+    "skipped",
+    SOURCERY_SKIP_TITLE,
+)
+
+CODERABBIT_APP_ID = 347564
+CODERABBIT_APP_SLUG = "coderabbitai"
+CODERABBIT_CHECK_NAME = "CodeRabbit"
+CODERABBIT_RATE_LIMIT_TITLE = "Review rate limited"
+CODERABBIT_RATE_LIMIT_FIRST_LINE = "Result: Rate limited - Review rate limited"
+CODERABBIT_RATE_LIMIT_IDENTITY = (
+    CODERABBIT_APP_ID,
+    CODERABBIT_APP_SLUG,
+    CODERABBIT_CHECK_NAME,
+    "neutral",
+    CODERABBIT_RATE_LIMIT_TITLE,
+)
 
 
 class FetchError(RuntimeError):
@@ -73,7 +109,7 @@ def _gh_api(api_args: list[str], timeout: float) -> str:
 
 
 def fetch(repo: str, ref: str, timeout: float) -> list[dict]:
-    """Every check run on the ref, all pages, as {id, name, status, conclusion}."""
+    """Every check run on the ref, all pages, projected by CHECK_RUNS_JQ."""
     try:
         out = _gh(repo, ref, timeout)
     except subprocess.TimeoutExpired:
@@ -92,7 +128,7 @@ def _gh(repo: str, ref: str, timeout: float) -> str:
             "--paginate",
             f"repos/{repo}/commits/{ref}/check-runs?per_page=100",
             "--jq",
-            ".check_runs[] | {id, name, status, conclusion, completed_at, check_suite: .check_suite.id}",
+            CHECK_RUNS_JQ,
         ],
         capture_output=True,
         text=True,
@@ -176,6 +212,36 @@ def pending(runs: list[dict], self_name: str) -> list[str]:
     return sorted(r["name"] for r in runs if r["name"] != self_name and not finished(r))
 
 
+def _first_line(text: str) -> str:
+    return text.split("\n", 1)[0].rstrip("\r")
+
+
+def is_quota_limited(run: dict) -> bool:
+    """Whether a completed external review check run ended only from quota or rate limit."""
+    if run.get("status") != "completed":
+        return False
+    app = run.get("app")
+    output = run.get("output")
+    if not isinstance(app, dict) or not isinstance(output, dict):
+        return False
+    app_id = app.get("id")
+    summary = output.get("summary")
+    if not isinstance(app_id, int) or not isinstance(summary, str):
+        return False
+    identity = (
+        app_id,
+        app.get("slug"),
+        run.get("name"),
+        run.get("conclusion"),
+        output.get("title"),
+    )
+    if identity == SOURCERY_QUOTA_IDENTITY:
+        return SOURCERY_QUOTA_SUMMARY in summary
+    if identity == CODERABBIT_RATE_LIMIT_IDENTITY:
+        return _first_line(summary) == CODERABBIT_RATE_LIMIT_FIRST_LINE
+    return False
+
+
 def evaluate(
     runs: list[dict],
     self_name: str,
@@ -189,10 +255,10 @@ def evaluate(
         return [f"no check run besides {self_name!r}; nothing was verified"]
     for run in others:
         conclusion = run["conclusion"]
-        if conclusion == "success" or (
-            conclusion == "skipped"
-            and (run["name"] in allow_skip or run.get("check_suite") in skip_ok_suites)
-        ):
+        allowed_skip = conclusion == "skipped" and (
+            run["name"] in allow_skip or run.get("check_suite") in skip_ok_suites
+        )
+        if conclusion == "success" or allowed_skip or is_quota_limited(run):
             continue
         problems.append(f"{run['name']}: {conclusion}")
     return problems

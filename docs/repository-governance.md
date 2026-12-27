@@ -160,18 +160,27 @@ belongs to a workflow run whose event is `workflow_run` or `schedule` (`schedule
 their build job's `if:` skips it by design when the plan matrix is empty. Main commit da43025
 went red on that skip. The workflow run's own conclusion still gates, so a failed or cancelled
 downstream run still fails, and a skipped job in a `push` or `pull_request` run still fails. The list holds
-`Semgrep SAST` and `Trivy Filesystem CVE Scan`, whose skips the Security Scan Gate judges,
+`Semgrep SAST` and `Trivy Filesystem CVE Scan`, whose skips the Security Scan Gate judges, and
 `verify-tool-release`, which `release-please.yml` runs only on the push to `main` that creates a
 release, or on a dispatch that names a tag (every other push to `main` skips it, and main commit
-3392531 went red on that skip), and `Sourcery review`, which the Sourcery app reports as skipped
-when its review budget is spent; a failed review still fails. `tests/test_gates_refuse_skipped.py`
-fails when the list differs from the detector-gated jobs in `security-scans.yml` plus the
-release-gated jobs in `release-please.yml` and external app checks, and when a listed check that
-failed or was cancelled passes. The gate also
-fails when it finds no other check run. `tests/test_required_checks_once.py` tests `decide()`
-across positive, negative, pending, boundary (`bound` vs `bound + 1` s), never-finishing build,
-excluded workflow, ignored check-name, non-Actions pending, superseded-suite and downstream-skip cases, plus end-to-end
-`--once --post-status` invocations against a stubbed `gh`.
+3392531 went red on that skip). `tests/test_gates_refuse_skipped.py` fails when the list differs
+from the detector-gated jobs in `security-scans.yml` plus the release-gated jobs in
+`release-please.yml`, and when a listed check that failed or was cancelled passes. External review
+quota and rate-limit outcomes are never listed in `--allow-skip`: `is_quota_limited()` in
+`scripts/required_checks_gate.py` accepts a non-`success` external review check run only when its
+status is `completed` and every field projected by `CHECK_RUNS_JQ` matches one of two verified
+quota shapes — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, conclusion `skipped`,
+`output.title` `⏭️ Skipped`, and `output.summary` containing
+`"You've used all 10,000 of your free open source reviewed lines for this month."`) or `CodeRabbit`
+(`app.id` `347564`, `app.slug` `coderabbitai`, conclusion `neutral`, `output.title`
+`Review rate limited`, and `output.summary` first line
+`"Result: Rate limited - Review rate limited"`). Any other conclusion, non-completed status,
+missing field, wrong app, wrong title or quota lookalike fails the gate. The gate also
+fails when it finds no other check run. `tests/test_required_checks_once.py` tests `decide()`,
+`is_quota_limited()` and `CHECK_RUNS_JQ` across positive, negative, pending, boundary (`bound` vs
+`bound + 1` s), never-finishing build, excluded workflow, ignored check-name, non-Actions pending,
+superseded-suite, downstream-skip, quota-lookalike and `gh api --jq` projection cases, plus
+end-to-end `--once --post-status` invocations against a stubbed `gh`.
 
 `scripts/required_checks_gate.py` also retains its standalone polling wait mode for CLI callers,
 where two forge behaviours are handled and tested in `tests/test_gates_refuse_skipped.py`. A job

@@ -5,7 +5,9 @@ Gate accepted ``skipped`` for all four of its needs, including the change detect
 Gitleaks history scan, which run on every event and must never skip.
 """
 
+import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -20,8 +22,6 @@ GATE_SCRIPT = REPO_ROOT / "scripts" / "required_checks_gate.py"
 DETECTOR_GATED = {"Semgrep SAST", "Trivy Filesystem CVE Scan"}
 # release-please.yml jobs that run only when a release was created (or a tag was dispatched).
 RELEASE_GATED = {"verify-tool-release"}
-# External GitHub Apps that post check runs whose budget exhaustion concludes "skipped".
-EXTERNAL_GATED = {"Sourcery review"}
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import required_checks_gate as gate  # noqa: E402
@@ -271,7 +271,7 @@ def test_the_aggregator_runs_the_gate_and_allows_only_detector_and_release_gated
         step["run"] for step in job["steps"] if "required_checks_gate.py" in step.get("run", "")
     )
     allowed = {part.split('"')[1] for part in run.split("--allow-skip")[1:]}
-    assert allowed == DETECTOR_GATED | RELEASE_GATED | EXTERNAL_GATED
+    assert allowed == DETECTOR_GATED | RELEASE_GATED
 
 
 def test_the_allowed_release_skips_are_exactly_the_jobs_gated_on_a_created_release():
@@ -360,3 +360,94 @@ def test_a_failing_gh_api_call_is_retried_then_named(tmp_path):
     assert result.returncode == 1
     assert "gh api failed (exit 1): HTTP 502: Bad Gateway" in result.stderr
     assert result.stdout.count("poll failed") >= 2
+
+
+RAW_QUOTA_CHECK_RUNS_PAGE = {
+    "total_count": 3,
+    "check_runs": [
+        {
+            "id": 1,
+            "name": "REUSE lint",
+            "status": "completed",
+            "conclusion": "success",
+            "completed_at": "2026-12-27T21:00:00Z",
+            "check_suite": {"id": 10},
+            "app": {"id": 15368, "slug": "github-actions"},
+            "output": {"title": None, "summary": None},
+        },
+        {
+            "id": 2,
+            "name": "Sourcery review",
+            "status": "completed",
+            "conclusion": "skipped",
+            "completed_at": "2026-12-27T21:01:00Z",
+            "check_suite": {"id": 11},
+            "app": {"id": 48477, "slug": "sourcery-ai", "name": "Sourcery"},
+            "output": {
+                "title": "⏭️ Skipped",
+                "summary": (
+                    "Quota notice:\n"
+                    "You've used all 10,000 of your free open source reviewed lines "
+                    "for this month."
+                ),
+            },
+        },
+        {
+            "id": 3,
+            "name": "CodeRabbit",
+            "status": "completed",
+            "conclusion": "neutral",
+            "completed_at": "2026-12-27T21:02:00Z",
+            "check_suite": {"id": 12},
+            "app": {"id": 347564, "slug": "coderabbitai", "name": "CodeRabbit"},
+            "output": {
+                "title": "Review rate limited",
+                "summary": "Result: Rate limited - Review rate limited\nDetails follow.",
+            },
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "conclusion"), [("Sourcery review", "skipped"), ("CodeRabbit", "neutral")]
+)
+def test_polling_mode_refuses_name_only_quota_skips(tmp_path, name, conclusion):
+    review = json.dumps(_run(name, conclusion, run_id=2)) + "\n"
+    result = _main_with_stub(tmp_path, LINT_OK + review)
+    assert result.returncode == 1
+    assert f"::error::{name}: {conclusion}" in result.stderr
+
+
+def test_polling_mode_projects_and_passes_verified_external_quota_runs(tmp_path):
+    jq_bin = shutil.which("jq")
+    assert jq_bin is not None, "jq is required to verify gh --jq projection"
+    raw_file = tmp_path / "raw_checks.json"
+    raw_file.write_text(json.dumps(RAW_QUOTA_CHECK_RUNS_PAGE), encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "gh"
+    stub.write_text(
+        "#!/usr/bin/env python3\n"
+        "import subprocess, sys\n"
+        "idx = sys.argv.index('--jq')\n"
+        "expr = sys.argv[idx + 1]\n"
+        f"subprocess.run([{jq_bin!r}, '-c', expr, {str(raw_file)!r}], check=True, timeout=10)\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    argv = [
+        sys.executable,
+        str(GATE_SCRIPT),
+        "--repo",
+        "o/r",
+        "--ref",
+        "abc",
+        "--self",
+        "required-checks",
+        "--interval",
+        "0",
+    ]
+    res = subprocess.run(argv, capture_output=True, text=True, env=env, check=False, timeout=30)
+    assert res.returncode == 0, res.stdout + res.stderr
