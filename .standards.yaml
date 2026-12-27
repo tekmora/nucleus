@@ -1,11 +1,11 @@
 ---
 version: 1
 repository:
-  owner: cordanaLLM
+  owner: tekmora
   name: nucleus
   visibility: public
   description: "Kernel forge: compiles, hardens, gates and signs Linux kernels (four streams, three architectures) as Debian packages for imago."
-  homepage: "https://cordanallm.github.io/nucleus/"
+  homepage: "https://tekmora.github.io/nucleus/"
   topics:
     - kernel
     - ebpf

@@ -1,12 +1,12 @@
 # Verify and Install a Release
 
-> How to download, verify and install a kernel release published by `cordanaLLM/nucleus`.
+> How to download, verify and install a kernel release from `tekmora/nucleus`.
 
 ---
 
 ## 1. What a Release Contains
 
-A kernel release is tagged `v<version>-<stream>-lusoris<N>` ([Packaging](packaging.md), section 5.4). Pick the tag from the [releases list](https://github.com/cordanaLLM/nucleus/releases): on the forge, Latest marks the newest `mainstream` kernel release, while release candidates (`~rc` versions) are marked as prereleases and repository tooling releases (`nucleus-v*`) are not-latest. Releases published before this rule took effect keep their old marking, so a tooling release can still show as Latest until the next `mainstream` release.
+A kernel release is tagged `v<version>-<stream>-lusoris<N>` ([Packaging](packaging.md), section 5.4). Pick the tag from the [releases list](https://github.com/tekmora/nucleus/releases): on the forge, Latest marks the newest `mainstream` kernel release, while release candidates (`~rc` versions) are marked as prereleases and repository tooling releases (`nucleus-v*`) are not-latest. Releases published before this rule took effect keep their old marking, so a tooling release can still show as Latest until the next `mainstream` release.
 
 Each kernel release carries eleven assets, the files the `Publish to GitHub Release` step of `.github/workflows/publish-release.yml` uploads:
 
@@ -29,12 +29,14 @@ For a stable version, `<kernelrelease>` is `<version>-lusoris<N>-<stream>` and `
 ## 2. Download
 
 ```bash
-gh release download <release-tag> -R cordanaLLM/nucleus
+gh release download <release-tag> -R tekmora/nucleus
 ```
 
 The same files are on the release's page in the releases list.
 
 ## 3. Verify
+
+The download location and the signing identity can differ. The example below covers releases signed by the release build workflow under `cordanaLLM/nucleus`. For builds made under `tekmora/nucleus`, use that owner in the expected identity instead. Confirm the repository and workflow from the release history before verification. Stop if the certificate does not match the expected identity.
 
 Check the signature over the checksum file first, then the files against it. The certificate names the workflow and the tag that built the release:
 
@@ -44,15 +46,15 @@ cosign verify-blob --bundle SHA256SUMS.bundle --certificate-identity "https://gi
 
 `cosign` prints `Verified OK`. It refuses a `SHA256SUMS` with a changed byte, and a certificate that another workflow obtained.
 
-For releases built under SLSA Build Level 3, the signer identity is `https://github.com/cordanaLLM/nucleus/.github/workflows/release-build.yml@refs/tags/<release-tag>`. The 20 legacy tags listed in `release-signers.json` (every kernel release published up to 2026-10-15) were built and signed directly by `.github/workflows/publish-release.yml` (`https://github.com/cordanaLLM/nucleus/.github/workflows/publish-release.yml@refs/tags/<release-tag>`). You can run `python3 scripts/release_signer_identity.py --repo cordanaLLM/nucleus --tag <release-tag>` to print the exact expected identity for any release tag.
+For builds under the former owner that used the reusable release workflow, the signer identity is `https://github.com/cordanaLLM/nucleus/.github/workflows/release-build.yml@refs/tags/<release-tag>`. The 20 legacy tags listed in `release-signers.json` (every kernel release published up to 2026-10-15) were built and signed directly by `.github/workflows/publish-release.yml` (`https://github.com/cordanaLLM/nucleus/.github/workflows/publish-release.yml@refs/tags/<release-tag>`). You can run `python3 scripts/release_signer_identity.py --repo cordanaLLM/nucleus --tag <release-tag>` to select the workflow for a tag signed under that owner.
 
 To verify SLSA Build Level 3 build provenance for any published release artifact:
 
 ```bash
-gh attestation verify <file> -R cordanaLLM/nucleus
+gh attestation verify <file> -R tekmora/nucleus
 ```
 
-Offline, pass the release's own attestation bundle: `gh attestation verify <file> -R cordanaLLM/nucleus --bundle kernel-<stream>.provenance.sigstore.json`. Releases among the 20 legacy tags carry no attestation.
+Offline, pass the release's own attestation bundle: `gh attestation verify <file> -R tekmora/nucleus --bundle kernel-<stream>.provenance.sigstore.json`. Releases among the 20 legacy tags carry no attestation.
 
 ```bash
 sha256sum -c SHA256SUMS

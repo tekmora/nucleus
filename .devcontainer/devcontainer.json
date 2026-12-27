@@ -1,5 +1,5 @@
 {
-  "name": "cordanaLLM/nucleus",
+  "name": "tekmora/nucleus",
   "build": {
     "dockerfile": "Dockerfile.praetor",
     "context": "."
