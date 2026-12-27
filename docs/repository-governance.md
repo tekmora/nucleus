@@ -112,6 +112,10 @@ succeeded and found no code path; on a push, on a schedule, or when the detector
 skipped scan fails the gate. `Detect Security Scan Paths` and `Gitleaks History Scan` run on
 every event and must succeed.
 
+The weekly `lint-expiry.yml` workflow reports exceptions due
+in the next seven days and fails on expired entries. It runs independently of downstream kernel
+verification, so the kernel reports remain available even when a lint exception has expired.
+
 `required-checks` is a commit status posted by the `evaluate` job (`Evaluate required checks`,
 `timeout-minutes: 5`) of `required-aggregator.yml` via `scripts/required_checks_gate.py --once
 --post-status`. Job discovery cannot derive a commit status, so `.standards.yaml` declares it under

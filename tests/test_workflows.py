@@ -25,9 +25,9 @@ EVERY_RUN_CONDITIONS = {"always()", "!cancelled()", "success()||failure()", "fai
 
 
 def test_workflows_count():
-    """Ensure all 18 production CI/CD workflows exist."""
+    """Ensure all 19 production CI/CD workflows exist."""
     workflows = list(WORKFLOWS_DIR.glob("*.yml"))
-    assert len(workflows) == 18, f"Expected exactly 18 workflows, found {len(workflows)}"
+    assert len(workflows) == 19, f"Expected exactly 19 workflows, found {len(workflows)}"
 
 
 def _top_level_write_scopes(parsed: dict) -> list[str]:

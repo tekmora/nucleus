@@ -1,0 +1,49 @@
+---
+# A separate schedule keeps an expired exception from suppressing downstream
+# verification or registering a skipped job on every pull request.
+name: lint-expiry
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  lint-expiry:
+    name: Check weekly lint expiry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # No job pushes, so the token is not written into .git/config.
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Test Dependencies
+        run: |
+          set -euo pipefail
+          pip install --no-cache-dir --require-hashes -r requirements-test.txt
+
+      - name: Report lint exceptions due before the next weekly run
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pytest -q tests/test_lint_exceptions.py
+          PYTHONPATH=tests python - <<'PYTHON' >> "$GITHUB_STEP_SUMMARY"
+          import datetime
+          from test_lint_exceptions import expiring_soon, load_entries
+
+          print("## Lint exceptions due in the next seven days")
+          due = expiring_soon(load_entries(), datetime.date.today(), notice_days=7)
+          for entry in due:
+              print(f"- {entry}")
+          if not due:
+              print("None due.")
+          PYTHON

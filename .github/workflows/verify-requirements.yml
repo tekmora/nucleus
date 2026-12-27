@@ -136,24 +136,6 @@ jobs:
           set -euo pipefail
           pip install --no-cache-dir --require-hashes -r requirements-test.txt
 
-      - name: Report lint exceptions due before the next weekly run
-        if: github.event_name == 'schedule'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pytest -q tests/test_lint_exceptions.py
-          PYTHONPATH=tests python - <<'PYTHON' >> "$GITHUB_STEP_SUMMARY"
-          import datetime
-          from test_lint_exceptions import expiring_soon, load_entries
-
-          print("## Lint exceptions due in the next seven days")
-          due = expiring_soon(load_entries(), datetime.date.today(), notice_days=7)
-          for entry in due:
-              print(f"- {entry}")
-          if not due:
-              print("None due.")
-          PYTHON
-
       # The verifier's own tests, including parity with scripts/merge-config.sh, run before
       # its verdict is trusted. The full suite runs in ci.yml on every pull request.
       - name: Test the Verifier

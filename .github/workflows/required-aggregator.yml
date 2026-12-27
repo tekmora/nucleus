@@ -39,6 +39,7 @@ on:
       - ci
       - codeql
       - licence
+      - lint-expiry
       - nvidia-open-module
       - openzfs-module
       - package-lifecycle

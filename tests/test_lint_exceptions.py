@@ -196,12 +196,17 @@ def test_an_entry_holds_on_its_expiry_day_and_fails_the_day_after():
 
 def test_weekly_maintenance_reports_expiry_through_the_next_run():
     """The scheduled job covers the gap between the ordinary three-day warnings."""
-    path = REPO_ROOT / ".github/workflows/verify-requirements.yml"
-    workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-    assert workflow["on"]["schedule"]
-    steps = workflow["jobs"]["verify"]["steps"]
-    (step,) = [s for s in steps if "pytest -q tests/test_lint_exceptions.py" in s.get("run", "")]
-    assert step["if"] == "github.event_name == 'schedule'"
+    workflows = REPO_ROOT / ".github/workflows"
+    command = "pytest -q tests/test_lint_exceptions.py"
+    assert command not in (workflows / "verify-requirements.yml").read_text(encoding="utf-8")
+    weekly = (workflows / "lint-expiry.yml").read_text(encoding="utf-8")
+    workflow = yaml.load(weekly, Loader=yaml.BaseLoader)
+    assert workflow["on"] == {"schedule": [{"cron": "17 5 * * 1"}]}
+    job = workflow["jobs"]["lint-expiry"]
+    assert not {"needs", "if", "continue-on-error"}.intersection(job)
+    (step,) = [s for s in job["steps"] if command in s.get("run", "")]
+    assert not {"if", "continue-on-error"}.intersection(step)
+    assert "set -euo pipefail" in step["run"]
     assert "GITHUB_STEP_SUMMARY" in step["run"]
     assert "notice_days=7" in step["run"]
     today = datetime.date(2026, 11, 5)
