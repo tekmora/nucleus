@@ -192,3 +192,20 @@ def test_an_entry_holds_on_its_expiry_day_and_fails_the_day_after():
     expires = datetime.date.fromisoformat(entry["expires"])
     assert not entry_problems(entry, expires)
     assert entry_problems(entry, expires + datetime.timedelta(days=1)) == [f"expired on {expires}"]
+
+
+def test_weekly_maintenance_reports_expiry_through_the_next_run():
+    """The scheduled job covers the gap between the ordinary three-day warnings."""
+    path = REPO_ROOT / ".github/workflows/verify-requirements.yml"
+    workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert workflow["on"]["schedule"]
+    steps = workflow["jobs"]["verify"]["steps"]
+    (step,) = [s for s in steps if "pytest -q tests/test_lint_exceptions.py" in s.get("run", "")]
+    assert step["if"] == "github.event_name == 'schedule'"
+    assert "GITHUB_STEP_SUMMARY" in step["run"]
+    assert "notice_days=7" in step["run"]
+    today = datetime.date(2026, 11, 5)
+    for days in (-1, 0, 4, 7, 8):
+        expires = (today + datetime.timedelta(days=days)).isoformat()
+        entry = {"path": "pyproject.toml", "rule": "C420", "expires": expires}
+        assert bool(expiring_soon([entry], today, notice_days=7)) == (0 <= days <= 7)

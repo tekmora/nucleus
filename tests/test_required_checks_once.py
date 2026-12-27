@@ -1115,3 +1115,14 @@ def test_once_end_to_end_executes_gh_jq_projection_on_raw_api_payloads(tmp_path:
     bad_post = _invoke_once_against_raw_page(tmp_path, env, bad_page)
     assert "state=failure" in bad_post
     assert "description=CodeRabbit: neutral" in bad_post
+
+
+def test_quota_notices_alone_cannot_verify_a_commit():
+    """Neither polling nor a scheduled sweep can count a quota notice as a real check."""
+    notices = [_sourcery_quota_check(), _coderabbit_rate_limit_check()]
+    for checks in (notices[:1], notices[1:], notices):
+        assert gate.evaluate(checks, "required-checks", _workflow_allow_skip())
+        state, _ = gate.decide(
+            checks, [], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
+        )
+        assert state != "success"

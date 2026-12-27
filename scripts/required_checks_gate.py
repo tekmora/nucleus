@@ -253,6 +253,8 @@ def evaluate(
     others = [r for r in runs if r["name"] != self_name]
     if not others:
         return [f"no check run besides {self_name!r}; nothing was verified"]
+    if all(is_quota_limited(run) for run in others):
+        return ["only external review quota notices were reported; nothing was verified"]
     for run in others:
         conclusion = run["conclusion"]
         allowed_skip = conclusion == "skipped" and (
