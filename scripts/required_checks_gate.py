@@ -178,7 +178,7 @@ def latest_workflows(runs: list[dict], excluded: set[str]) -> list[dict]:
     newest: dict[str, dict] = {}
     for run in runs:
         path = run.get("path") or run.get("name", "")
-        if path in excluded or run.get("name") in excluded:
+        if run.get("path") in excluded:
             continue
         if path not in newest or run["id"] > newest[path]["id"]:
             newest[path] = run
@@ -221,8 +221,8 @@ def finished(run: dict) -> bool:
     return run.get("conclusion") is not None and bool(run.get("completed_at"))
 
 
-def pending(runs: list[dict], self_name: str) -> list[str]:
-    return sorted(r["name"] for r in runs if r["name"] != self_name and not finished(r))
+def pending(runs: list[dict]) -> list[str]:
+    return sorted(r["name"] for r in runs if not finished(r))
 
 
 def _first_line(text: str) -> str:
@@ -273,10 +273,9 @@ def evaluate(
 ) -> list[str]:
     """One line per check run that did not pass; empty when all passed."""
     problems = []
-    others = [r for r in runs if r["name"] != self_name]
-    if not others:
+    if not runs:
         return [f"no check run besides {self_name!r}; nothing was verified"]
-    for run in others:
+    for run in runs:
         conclusion = run["conclusion"]
         allowed_skip = conclusion == "skipped" and (
             run["name"] in allow_skip or run.get("check_suite") in skip_ok_suites
@@ -284,7 +283,7 @@ def evaluate(
         if conclusion == "success" or allowed_skip or is_quota_limited(run):
             continue
         problems.append(f"{run['name']}: {conclusion}")
-    if not problems and not any(run["conclusion"] == "success" for run in others):
+    if not problems and not any(run["conclusion"] == "success" for run in runs):
         return ["only skipped checks or quota notices were reported; nothing was verified"]
     return problems
 
@@ -292,10 +291,29 @@ def evaluate(
 PASSING_WORKFLOW_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 
 
-def active_runs(check_runs: list[dict], workflow_runs: list[dict]) -> list[dict]:
-    """Filter superseded suites before comparing check run IDs."""
+def active_runs(
+    check_runs: list[dict], workflow_runs: list[dict], excluded: set[str], ignored: set[str]
+) -> list[dict]:
+    """Drop self and superseded suites before comparing any runs with identical names."""
     stale_suites = superseded_suites(workflow_runs)
-    return latest([r for r in check_runs if r.get("check_suite") not in stale_suites])
+    own = {
+        run["check_suite_id"]
+        for run in workflow_runs
+        if run.get("path") in excluded
+        and type(run.get("check_suite_id")) is int
+        and run["check_suite_id"] > 0
+    }
+    # A name alone cannot excuse a failure or pending run. Without suite evidence,
+    # an ignored success still cannot count as independent verification.
+    excluded_suites = stale_suites | own
+    return latest(
+        [
+            r
+            for r in check_runs
+            if r.get("check_suite") not in excluded_suites
+            and not (r["name"] in ignored and r.get("conclusion") == "success")
+        ]
+    )
 
 
 def workflow_problems(workflows: list[dict]) -> list[str]:
@@ -332,8 +350,8 @@ def decide(
             )
         return "pending", _truncate(f"waiting on {len(names)}: {', '.join(names)}")
     ignore = {self_name} | set(ignored)
-    checks = [r for r in active_runs(check_runs, workflow_runs) if r["name"] not in ignore]
-    waiting = pending(checks, self_name)
+    checks = active_runs(check_runs, workflow_runs, excluded, ignore)
+    waiting = pending(checks)
     if waiting:
         return "pending", _truncate(f"waiting on {len(waiting)}: {', '.join(waiting)}")
     problems = evaluate(
@@ -409,6 +427,25 @@ def decision_for_args(
     )
 
 
+def report_error(args: argparse.Namespace, description: str) -> int:
+    """Make one best-effort attempt to invalidate an earlier success, then fail."""
+    print(f"::error::{description}", file=sys.stderr)
+    if args.post_status:
+        try:
+            post_status(
+                args.repo,
+                args.ref,
+                "pending",
+                args.self_name,
+                _truncate(description),
+                args.target_url,
+                args.fetch_timeout,
+            )
+        except FetchError as exc:
+            print(f"::error::post status failed: {exc}", file=sys.stderr)
+    return 1
+
+
 def run_once(args: argparse.Namespace) -> int:
     """Evaluate required checks once and optionally post the commit status."""
     try:
@@ -421,22 +458,7 @@ def run_once(args: argparse.Namespace) -> int:
                 print(f"{args.ref}: {args.self_name} already settled as {state}; skipping post")
                 return 0
     except (FetchError, ValueError, KeyError) as exc:
-        description = _truncate(f"evaluation failed: {exc}")
-        print(f"::error::{description}", file=sys.stderr)
-        if args.post_status:
-            try:
-                post_status(
-                    args.repo,
-                    args.ref,
-                    "pending",
-                    args.self_name,
-                    description,
-                    args.target_url,
-                    args.fetch_timeout,
-                )
-            except FetchError as post_exc:
-                print(f"::error::post status failed: {post_exc}", file=sys.stderr)
-        return 1
+        return report_error(args, f"evaluation failed: {exc}")
     print(f"{state}: {description}")
     if args.post_status:
         try:
@@ -450,8 +472,7 @@ def run_once(args: argparse.Namespace) -> int:
                 args.fetch_timeout,
             )
         except FetchError as exc:
-            print(f"::error::post status failed: {exc}", file=sys.stderr)
-            return 1
+            return report_error(args, f"post status failed: {exc}")
     return 0
 
 
@@ -471,14 +492,17 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
             checks = fetch(args.repo, args.ref, max(1.0, min(args.fetch_timeout, remaining)))
             budget = min(args.fetch_timeout, deadline - time.monotonic())
             if budget <= 0:
-                if unfinished := pending(checks, args.self_name):
+                if unfinished := pending(checks):
                     return None, f"still pending: {', '.join(unfinished)}"
                 return None, "no time left to verify active suites"
             workflows = fetch_workflow_runs(args.repo, args.ref, budget)
             current = latest_workflows(workflows, set(args.exclude_workflows))
-            runs = [
-                r for r in active_runs(checks, workflows) if r["name"] not in args.ignore_checks
-            ]
+            runs = active_runs(
+                checks,
+                workflows,
+                set(args.exclude_workflows),
+                {args.self_name, *args.ignore_checks},
+            )
         except FetchError as exc:
             reason = str(exc)
             print(f"poll failed: {reason}", flush=True)
@@ -486,7 +510,7 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
             if not _sleep_until(deadline, args.interval):
                 break
             continue
-        waiting = pending(runs, args.self_name)
+        waiting = pending(runs)
         waiting.extend(r["name"] for r in current if r.get("status") != "completed")
         names = {check_key(r) for r in runs}
         if not waiting and names == settled:

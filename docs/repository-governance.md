@@ -148,7 +148,8 @@ newest `required-checks` status matches the new terminal result. A later review 
 an earlier success, and a passing rerun can clear a failure.
 
 When rolling back a quota exception, keep the sweep logic and remove only the relevant
-matcher. Record the open pull requests and their head SHAs. A full revert can restore an
+matcher. Record the open pull requests and their head SHAs. Wait for old queued and running
+evaluators to finish before starting replacement runs. A full revert can restore an
 older sweep that skips settled results. For every affected head, rerun a completed CI
 workflow listed under `workflow_run` and confirm that the default branch's aggregator
 evaluates that SHA after the rollback. Check the newest `required-checks` status and its
@@ -161,8 +162,9 @@ Workflow runs of `required-aggregator.yml` are excluded (`--exclude-workflow`), 
 workflow path the highest run ID stands for it. While any workflow run is not `completed`, the
 decision is `pending` unless its `created_at` age exceeds `--bound 19800`, in which case it is
 `failure` (`deadline of 19800s passed; still running: ...`). Once all workflow runs have
-completed, `decide()` evaluates the check runs, ignoring its own check-run names (`--ignore-check
-"Evaluate required checks"` and legacy `--ignore-check required-checks`). Any remaining pending
+completed, `decide()` excludes suites belonging to the aggregator workflow by path and suite ID.
+A matching check name alone cannot excuse a failure or pending run. An ignored success cannot
+supply positive verification. Any remaining pending
 check run (such as a non-Actions status check) yields `pending` for the scheduled sweep to
 re-evaluate. Otherwise every check run must have concluded `success`, and the newest run of
 every workflow must have concluded `success`, `skipped` or `neutral`: a `startup_failure`

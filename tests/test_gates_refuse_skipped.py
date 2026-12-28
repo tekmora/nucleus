@@ -145,8 +145,13 @@ def test_a_detector_gated_scan_may_be_skipped_but_not_fail():
 
 def test_the_gate_ignores_only_itself():
     runs = [_run("required-checks", None, status="in_progress"), _run("REUSE lint", "success")]
-    assert gate.evaluate(runs, "required-checks", set()) == []
-    assert gate.pending(runs, "required-checks") == []
+    runs[0]["check_suite"] = 51
+    path = ".github/workflows/required-aggregator.yml"
+    workflows = [{"path": path, "id": 11, "check_suite_id": 51}]
+    active = gate.active_runs(runs, workflows, {path}, {"required-checks"})
+    assert gate.evaluate(active, "required-checks", set()) == []
+    assert gate.pending(active) == []
+    assert gate.pending(runs) == ["required-checks"]
 
 
 def test_no_other_check_run_is_a_failure():

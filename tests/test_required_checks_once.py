@@ -203,14 +203,40 @@ def test_decide_excluded_workflow_path_and_superseded_workflow_run_ignored():
     assert desc == "1 check runs passed"
 
 
+@pytest.mark.parametrize(
+    "name", ["List required check targets", "Evaluate required checks", "required-checks"]
+)
+@pytest.mark.parametrize("suite", [None, 42])
+def test_unrelated_failure_cannot_hide_behind_aggregator_name(name, suite):
+    aggregator = _wf("required-aggregator", AGGREGATOR_PATH, check_suite_id=51)
+    checks = [
+        _check("lint"),
+        _check(name, "failure", run_id=2, check_suite=suite),
+        _check(name, "success", run_id=3, check_suite=51),
+    ]
+    for check in checks:
+        check["app"] = {"id": 15368}
+    state, desc = gate.decide(
+        checks, [aggregator], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED | {name}
+    )
+    assert state == "failure" and name in desc
+
+
 def test_decide_ignored_check_names_and_self_are_excluded():
     checks = [
-        _check("Evaluate required checks", None, status="in_progress", run_id=1),
-        _check("required-checks", "failure", status="completed", run_id=2),
+        _check("Evaluate required checks", None, status="in_progress", run_id=1, check_suite=51),
+        _check("required-checks", "failure", status="completed", run_id=2, check_suite=51),
         _check("REUSE lint", "success", status="completed", run_id=3),
     ]
     state, desc = gate.decide(
-        checks, [_wf()], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED
+        checks,
+        [_wf("required-aggregator", AGGREGATOR_PATH, check_suite_id=51)],
+        "required-checks",
+        ALLOW_SKIP,
+        EXCLUDED,
+        BOUND,
+        NOW,
+        IGNORED,
     )
     assert state == "success"
     assert desc == "1 check runs passed"
@@ -218,11 +244,18 @@ def test_decide_ignored_check_names_and_self_are_excluded():
 
 def test_decide_no_other_check_run_is_failure():
     checks = [
-        _check("Evaluate required checks", None, status="in_progress", run_id=1),
-        _check("required-checks", None, status="in_progress", run_id=2),
+        _check("Evaluate required checks", None, status="in_progress", run_id=1, check_suite=51),
+        _check("required-checks", None, status="in_progress", run_id=2, check_suite=51),
     ]
     state, desc = gate.decide(
-        checks, [_wf()], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED
+        checks,
+        [_wf("required-aggregator", AGGREGATOR_PATH, check_suite_id=51)],
+        "required-checks",
+        ALLOW_SKIP,
+        EXCLUDED,
+        BOUND,
+        NOW,
+        IGNORED,
     )
     assert state == "failure"
     assert "no check run besides 'required-checks'" in desc
@@ -264,6 +297,8 @@ def _write_gh_stub(
         "    sys.stderr.write('simulated API outage\\n')\n"
         "    sys.exit(1)\n"
         "if '-X POST' in args:\n"
+        "    if (root / 'fail-post').exists() and 'state=pending' not in args:\n"
+        "        sys.exit(1)\n"
         "    print('{}')\n"
         "elif 'actions/runs' in args:\n"
         '    sys.stdout.write((root / "wf.jsonl").read_text(encoding="utf-8"))\n'
@@ -348,6 +383,16 @@ def test_once_post_status_posts_expected_state_and_exits_zero(
     desc_arg = next(arg for arg in post if arg.startswith("description="))
     desc_val = desc_arg.split("=", 1)[1]
     assert len(desc_val) <= 140
+
+
+def test_failed_status_update_attempts_pending_and_exits_one(tmp_path: Path):
+    (tmp_path / "fail-post").touch()
+    res, calls = _run_once_with_stub(
+        tmp_path, wf_lines=json.dumps(_wf()), check_lines=json.dumps(_check("compile", "failure"))
+    )
+    assert res.returncode == 1
+    posts = [c for c in calls if "POST" in c]
+    assert len(posts) == 2 and "state=failure" in posts[0] and "state=pending" in posts[1]
 
 
 def test_once_fetch_error_posts_pending_and_exits_one(tmp_path: Path):
