@@ -2165,7 +2165,13 @@ def test_build_matrix_module_step_requires_exactly_one_headers_deb(
 KERNEL_SLOT_PATTERN = re.compile(
     r"nucleus-kernel-slot-\$\{\{ fromJSON\('(\[[0-9,]+\])'\)\[strategy\.job-index\] \}\}"
 )
-EXPECTED_KERNEL_SLOT_TABLE_STR = "[0,1,2,3,4,5,0,1,2,3,4,5,0,1,2,3,4,5,0,1,2,3,4,5]"
+ROUND_ROBIN_SLOTS = list(range(6)) * 4
+BUILD_SLOTS = [5, 1, 2, 3, 4, 0, 3, 1, 2, 3, 4, 0] + list(range(6)) * 2
+NVIDIA_SLOTS = [3, 4, 5, 0, 1, 2] * 4
+KERNEL_SLOT_TABLES = {
+    ("build-matrix.yml", "build"): BUILD_SLOTS,
+    ("build-matrix.yml", "nvidia-open-module"): NVIDIA_SLOTS,
+}
 
 KERNEL_POOL_JOBS = [
     ("build-matrix.yml", "build"),
@@ -2180,7 +2186,8 @@ KERNEL_POOL_JOBS = [
 ]
 
 
-def _kernel_slot_ok(job: dict) -> bool:
+def _kernel_slot_ok(job: dict, key: tuple[str, str]) -> bool:
+    """Require the exact pool assignment and queue policy for each job."""
     conc = job.get("concurrency")
     if not isinstance(conc, dict):
         return False
@@ -2189,15 +2196,13 @@ def _kernel_slot_ok(job: dict) -> bool:
     if conc.get("cancel-in-progress") is not False:
         return False
     group = conc.get("group", "")
+    if key == ("build-matrix.yml", "reproducibility"):
+        return group == "nucleus-kernel-slot-5" and "strategy" not in job
     m = KERNEL_SLOT_PATTERN.fullmatch(group)
     if not m:
         return False
-    table_str = m.group(1)
-    if table_str != EXPECTED_KERNEL_SLOT_TABLE_STR:
-        return False
-    if set(json.loads(table_str)) != set(range(6)):
-        return False
-    return True
+    table = KERNEL_SLOT_TABLES.get(key, ROUND_ROBIN_SLOTS)
+    return set(table) == set(range(6)) and m.group(1) == json.dumps(table, separators=(",", ":"))
 
 
 def _load_job(wf_filename: str, job_id: str) -> dict:
@@ -2209,10 +2214,32 @@ def _load_job(wf_filename: str, job_id: str) -> dict:
 def test_kernel_jobs_share_six_repository_wide_slots():
     """Every kernel and module job takes one of the six repository-wide slots."""
     for wf_filename, job_id in KERNEL_POOL_JOBS:
-        assert _kernel_slot_ok(_load_job(wf_filename, job_id)), f"{wf_filename} job {job_id}"
+        key = (wf_filename, job_id)
+        assert _kernel_slot_ok(_load_job(*key), key), key
     build = _load_job("build-matrix.yml", "build")
     legs = len(build["strategy"]["matrix"]["stream"]) * len(build["strategy"]["matrix"]["arch"])
-    assert len(json.loads(EXPECTED_KERNEL_SLOT_TABLE_STR)) >= legs
+    assert len(BUILD_SLOTS) >= legs
+    assert build["strategy"]["max-parallel"] == 6
+    assert build["strategy"]["matrix"]["stream"] == ["bleeding", "mainstream", "lts", "realtime"]
+    assert build["strategy"]["matrix"]["arch"] == ["x86_64", "arm64", "riscv64"]
+    assert set(BUILD_SLOTS[:6]) == set(range(6))
+    # Reproducibility compiles twice. No slot should carry four compiles.
+    weighted = BUILD_SLOTS[:legs] + [5, 5]
+    assert max(weighted.count(slot) for slot in range(6)) == 3
+    assert not set(NVIDIA_SLOTS[:3]).intersection(ROUND_ROBIN_SLOTS[:3])
+
+
+def test_kernel_slot_check_rejects_old_contention():
+    """The earlier table collides with both the double build and the other module family."""
+    default = _load_job("build-matrix.yml", "openzfs-module")["concurrency"]["group"]
+    for key in KERNEL_SLOT_TABLES:
+        job = _load_job(*key)
+        job["concurrency"]["group"] = default
+        assert not _kernel_slot_ok(job, key)
+    key = ("build-matrix.yml", "reproducibility")
+    job = _load_job(*key)
+    job["concurrency"]["group"] = "nucleus-kernel-slot-0"
+    assert not _kernel_slot_ok(job, key)
 
 
 def test_kernel_slot_check_refuses_mutations():
@@ -2226,9 +2253,9 @@ def test_kernel_slot_check_refuses_mutations():
     for key, value in mutations:
         bad = json.loads(json.dumps(build))
         bad["concurrency"][key] = value
-        assert not _kernel_slot_ok(bad), key
+        assert not _kernel_slot_ok(bad, ("build-matrix.yml", "build")), key
     del build["concurrency"]
-    assert not _kernel_slot_ok(build)
+    assert not _kernel_slot_ok(build, ("build-matrix.yml", "build"))
 
 
 def _compiles(job: dict) -> bool:

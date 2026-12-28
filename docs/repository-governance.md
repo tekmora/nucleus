@@ -269,13 +269,20 @@ filled the organisation and the other repositories waited.
 
 Every job that compiles a kernel or a module (`build-matrix`, `nvidia-open-module`,
 `openzfs-module`, `package-lifecycle`, `verify-requirements`, `release-build`) takes one of six
-repository-wide slots, `nucleus-kernel-slot-0` to `nucleus-kernel-slot-5`, picked from its
-`strategy.job-index`. A job-level concurrency group runs one job at a time, so at most six kernel
+repository-wide slots, `nucleus-kernel-slot-0` to `nucleus-kernel-slot-5`, assigned by matrix index
+or fixed for the double build. Each group runs one job at a time, so at most six kernel
 jobs of nucleus run at once across all workflows and runs; the others wait in their slot's queue in
 order (`queue: max`, `cancel-in-progress: false`). The scanners in `security-scans` (Semgrep,
 Trivy, Gitleaks) queue the same way, one group per scanner. A new push to a pull request still
 cancels the run of its old head (the workflow-level `cancel-in-progress` on `pull_request`).
 `tests/test_workflows.py` refuses a kernel job outside the pool.
+
+The twelve build legs share the pool with a job that compiles twice without a cache.
+Slot 5 takes that double build and one x86 build. Slot 3 takes the other three x86 builds.
+The four remaining slots each take two ARM or RISC-V builds. This keeps the double build
+off slots 0 through 3, where package lifecycle and configuration checks queue. After the
+builds finish, the first three NVIDIA and OpenZFS module jobs use separate slots.
+If the stream or architecture order changes, update the slot table and its test together.
 
 The cost is wall time: with several kernel pull requests open, a run can wait in the queue long
 enough to reach the required-checks deadline of 330 minutes, which then fails on time, not on a
