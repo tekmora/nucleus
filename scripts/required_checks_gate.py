@@ -152,11 +152,14 @@ def fetch_workflow_runs(repo: str, ref: str, timeout: float) -> list[dict]:
 
 
 def latest(runs: list[dict]) -> list[dict]:
-    """The newest run of each check name; an earlier run of the same name is superseded."""
-    newest: dict[str, dict] = {}
+    """Only a newer run from the same GitHub App can replace a named check."""
+    newest: dict[tuple[int | None, str], dict] = {}
     for run in runs:
-        if run["name"] not in newest or run["id"] > newest[run["name"]]["id"]:
-            newest[run["name"]] = run
+        app = run.get("app")
+        app_id = app.get("id") if isinstance(app, dict) else None
+        key = (app_id if type(app_id) is int else None, run["name"])
+        if key not in newest or run["id"] > newest[key]["id"]:
+            newest[key] = run
     return list(newest.values())
 
 

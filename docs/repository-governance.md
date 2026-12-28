@@ -163,8 +163,10 @@ completed, `decide()` evaluates the check runs, ignoring its own check-run names
 check run (such as a non-Actions status check) yields `pending` for the scheduled sweep to
 re-evaluate. Otherwise every check run must have concluded `success`, and the newest run of
 every workflow must have concluded `success`, `skipped` or `neutral`: a `startup_failure`
-creates no check run, and a cancelled run never registers the jobs that waited on others. The newest run of a check
-name stands for it, since `Validate PR Milestone & Metadata` runs once per pull request edit.
+creates no check run, and a cancelled run never registers the jobs that waited on others.
+The newest run for each GitHub App ID and check name stands for it. A rerun of
+`Validate PR Milestone & Metadata` after a pull request edit can replace its earlier result.
+A quota notice cannot replace another app's failed check with the same name.
 Check runs whose check suite belongs to an older workflow run of the same path on the commit are
 dropped before that, so a superseded run's jobs count even when their names differ from the
 newer run's (`superseded_suites()`).

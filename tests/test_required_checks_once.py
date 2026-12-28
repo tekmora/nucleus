@@ -1152,3 +1152,19 @@ def test_sweep_replaces_stale_terminal_status(tmp_path, old, new, expected):
     assert result.returncode == 0
     [post] = [call for call in calls if "POST" in call]
     assert f"state={expected}" in post
+
+
+@pytest.mark.parametrize("quota", [_coderabbit_rate_limit_check, _sourcery_quota_check])
+def test_review_quota_does_not_replace_another_apps_check(quota):
+    verification = _check("CI", "success", run_id=12)
+    limited = quota(id=11)
+    failed = quota(id=10, conclusion="failure", app={"id": 123, "slug": "another-app"})
+    for rows in ([limited, failed], [failed, limited]):
+        state, reason = gate.decide(
+            [verification, *rows], [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW
+        )
+        assert state == "failure"
+        assert failed["name"] in reason
+    replacement = dict(failed, id=13, conclusion="success")
+    assert gate.latest([failed, replacement]) == [replacement]
+    assert gate.latest([replacement, failed]) == [replacement]
