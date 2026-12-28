@@ -186,7 +186,7 @@ quota and rate-limit outcomes are never listed in `--allow-skip`: `is_quota_limi
 `scripts/required_checks_gate.py` accepts a non-`success` external review check run only when its
 status is `completed` and every field projected by `CHECK_RUNS_JQ` matches one of two verified
 quota shapes — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, conclusion `skipped`,
-`output.title` `⏭️ Skipped`, and `output.summary` containing
+`output.title` `⏭️ Skipped`, and the opening skip reason in `output.summary` exactly matching
 `"You've used all 10,000 of your free open source reviewed lines for this month."`) or `CodeRabbit`
 (`app.id` `347564`, `app.slug` `coderabbitai`, conclusion `neutral`, `output.title`
 `Review rate limited`, and `output.summary` first line

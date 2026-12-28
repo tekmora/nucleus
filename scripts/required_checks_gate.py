@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -117,7 +118,8 @@ def fetch(repo: str, ref: str, timeout: float) -> list[dict]:
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or "").strip().splitlines()[-1:] or [""]
         raise FetchError(f"gh api failed (exit {exc.returncode}): {detail[0]}") from None
-    return latest([json.loads(line) for line in out.splitlines() if line.strip()])
+    # decide() must remove superseded suites before choosing the newest run per app.
+    return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
 def _gh(repo: str, ref: str, timeout: float) -> str:
@@ -151,13 +153,17 @@ def fetch_workflow_runs(repo: str, ref: str, timeout: float) -> list[dict]:
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
+def check_key(run: dict) -> tuple[int | None, str]:
+    app = run.get("app")
+    app_id = app.get("id") if isinstance(app, dict) else None
+    return app_id if type(app_id) is int else None, run["name"]
+
+
 def latest(runs: list[dict]) -> list[dict]:
     """Only a newer run from the same GitHub App can replace a named check."""
     newest: dict[tuple[int | None, str], dict] = {}
     for run in runs:
-        app = run.get("app")
-        app_id = app.get("id") if isinstance(app, dict) else None
-        key = (app_id if type(app_id) is int else None, run["name"])
+        key = check_key(run)
         if key not in newest or run["id"] > newest[key]["id"]:
             newest[key] = run
     return list(newest.values())
@@ -219,6 +225,16 @@ def _first_line(text: str) -> str:
     return text.split("\n", 1)[0].rstrip("\r")
 
 
+def sourcery_quota_reason(summary: str) -> bool:
+    """Match the reported skip reason, never a quote in a later explanation."""
+    for heading in ("## Sourcery review\n\n", "## Quota reached\n\n", "Quota notice:\n"):
+        if summary.startswith(heading):
+            return _first_line(summary[len(heading) :]) == SOURCERY_QUOTA_SUMMARY
+    reason = _first_line(summary)
+    prefix = r"Sorry @[A-Za-z0-9_-]+, Sourcery didn't review this pull request\. "
+    return bool(re.fullmatch(prefix + re.escape(SOURCERY_QUOTA_SUMMARY), reason))
+
+
 def is_quota_limited(run: dict) -> bool:
     """Whether a completed external review check run ended only from quota or rate limit."""
     if run.get("status") != "completed":
@@ -239,7 +255,7 @@ def is_quota_limited(run: dict) -> bool:
         output.get("title"),
     )
     if identity == SOURCERY_QUOTA_IDENTITY:
-        return SOURCERY_QUOTA_SUMMARY in summary
+        return sourcery_quota_reason(summary)
     if identity == CODERABBIT_RATE_LIMIT_IDENTITY:
         return _first_line(summary) == CODERABBIT_RATE_LIMIT_FIRST_LINE
     return False
@@ -434,12 +450,12 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
     deadline = time.monotonic() + args.timeout
     # A bound on the loop as well as the clock: a poll takes at least one second.
     polls = max(2, args.timeout // max(1, args.interval) + 1)
-    settled: set[str] | None = None
+    settled: set[tuple[int | None, str]] | None = None
     reason = "no poll completed"
     for _ in range(polls):
         remaining = deadline - time.monotonic()
         try:
-            runs = fetch(args.repo, args.ref, max(1.0, min(args.fetch_timeout, remaining)))
+            runs = latest(fetch(args.repo, args.ref, max(1.0, min(args.fetch_timeout, remaining))))
         except FetchError as exc:
             reason = str(exc)
             print(f"poll failed: {reason}", flush=True)
@@ -448,7 +464,7 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
                 break
             continue
         waiting = pending(runs, args.self_name)
-        names = {r["name"] for r in runs}
+        names = {check_key(r) for r in runs}
         if not waiting and names == settled:
             return runs, ""
         if waiting:

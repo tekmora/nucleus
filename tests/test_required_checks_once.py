@@ -1168,3 +1168,30 @@ def test_review_quota_does_not_replace_another_apps_check(quota):
     replacement = dict(failed, id=13, conclusion="success")
     assert gate.latest([failed, replacement]) == [replacement]
     assert gate.latest([replacement, failed]) == [replacement]
+
+
+def test_fetch_preserves_active_failure_until_superseded_suites_are_removed(monkeypatch):
+    old = _wf(run_id=10, check_suite_id=100)
+    active = _wf(run_id=11, check_suite_id=101)
+    records = [
+        _check("tests", "failure", run_id=10, check_suite=101),
+        _check("tests", "success", run_id=11, check_suite=100),
+        _check("lint", "success", run_id=12, check_suite=101),
+    ]
+    page = "\n".join(map(json.dumps, records))
+    monkeypatch.setattr(gate, "_gh", lambda *_: page)
+    checks = gate.fetch("org/repo", "head", 1)
+    state, reason = gate.decide(
+        checks, [old, active], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED
+    )
+    assert state == "failure"
+    assert "tests: failure" in reason
+
+
+def test_sourcery_quota_sentence_must_be_the_reported_reason():
+    quota = gate.SOURCERY_QUOTA_SUMMARY
+    item = _sourcery_quota_check()
+    item["output"]["summary"] = f"Sorry @example, Sourcery didn't review this pull request. {quota}"
+    assert gate.is_quota_limited(item)
+    item["output"]["summary"] = f"Skipped due to configuration.\n\nExample message: {quota}"
+    assert not gate.is_quota_limited(item)
