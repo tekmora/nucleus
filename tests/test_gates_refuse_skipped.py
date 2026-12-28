@@ -106,11 +106,15 @@ def test_the_newest_run_of_a_check_name_decides():
         _run("Validate PR Milestone & Metadata", "failure", run_id=1),
         _run("Validate PR Milestone & Metadata", "success", run_id=2),
     ]
+    for item in rerun:
+        item["app"] = {"id": 42}
     assert gate.evaluate(gate.latest(rerun), "required-checks", set()) == []
     regressed = [
         _run("Validate PR Milestone & Metadata", "success", run_id=3),
         _run("Validate PR Milestone & Metadata", "failure", run_id=4),
     ]
+    for item in regressed:
+        item["app"] = {"id": 42}
     assert gate.evaluate(gate.latest(regressed), "required-checks", set()) == [
         "Validate PR Milestone & Metadata: failure"
     ]
@@ -365,6 +369,7 @@ def test_a_failing_gh_api_call_is_retried_then_named(tmp_path):
 
 
 RAW_QUOTA_CHECK_RUNS_PAGE = {
+    "workflow_runs": [{"id": 20, "check_suite_id": 10, "path": "ci.yml"}],
     "total_count": 3,
     "check_runs": [
         {

@@ -1178,6 +1178,8 @@ def test_fetch_preserves_active_failure_until_superseded_suites_are_removed(monk
         _check("tests", "success", run_id=11, check_suite=100),
         _check("lint", "success", run_id=12, check_suite=101),
     ]
+    for item in records:
+        item["app"] = {"id": 42}
     page = "\n".join(map(json.dumps, records))
     monkeypatch.setattr(gate, "_gh", lambda *_: page)
     checks = gate.fetch("org/repo", "head", 1)
@@ -1195,3 +1197,26 @@ def test_sourcery_quota_sentence_must_be_the_reported_reason():
     assert gate.is_quota_limited(item)
     item["output"]["summary"] = f"Skipped due to configuration.\n\nExample message: {quota}"
     assert not gate.is_quota_limited(item)
+
+
+def test_poll_filters_superseded_success_before_deduplication(monkeypatch):
+    workflows = [_wf(run_id=10, check_suite_id=100), _wf(run_id=11, check_suite_id=101)]
+    runs = [
+        _check("tests", "failure", run_id=10, check_suite=101),
+        _check("tests", "success", run_id=11, check_suite=100),
+        _check("lint", "success", run_id=12, check_suite=101),
+    ]
+    for item in runs:
+        item["app"] = {"id": 42}
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: workflows)
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main(args) == 1
+
+
+@pytest.mark.parametrize("app", [None, {}, {"id": "42"}, {"id": False}, {"id": 0}])
+def test_unidentified_success_cannot_replace_failure(app):
+    bad = _check("tests", "failure", run_id=10)
+    good = _check("tests", "success", run_id=11)
+    bad["app"] = good["app"] = app
+    assert gate.evaluate(gate.latest([bad, good]), "required-checks", set()) == ["tests: failure"]

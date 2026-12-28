@@ -156,17 +156,21 @@ def fetch_workflow_runs(repo: str, ref: str, timeout: float) -> list[dict]:
 def check_key(run: dict) -> tuple[int | None, str]:
     app = run.get("app")
     app_id = app.get("id") if isinstance(app, dict) else None
-    return app_id if type(app_id) is int else None, run["name"]
+    return app_id if type(app_id) is int and app_id > 0 else None, run["name"]
 
 
 def latest(runs: list[dict]) -> list[dict]:
     """Only a newer run from the same GitHub App can replace a named check."""
+    unidentified = []
     newest: dict[tuple[int | None, str], dict] = {}
     for run in runs:
         key = check_key(run)
+        if key[0] is None:
+            unidentified.append(run)
+            continue
         if key not in newest or run["id"] > newest[key]["id"]:
             newest[key] = run
-    return list(newest.values())
+    return unidentified + list(newest.values())
 
 
 def latest_workflows(runs: list[dict], excluded: set[str]) -> list[dict]:
@@ -288,6 +292,12 @@ def evaluate(
 PASSING_WORKFLOW_CONCLUSIONS = frozenset({"success", "skipped", "neutral"})
 
 
+def active_runs(check_runs: list[dict], workflow_runs: list[dict]) -> list[dict]:
+    """Filter superseded suites before comparing check run IDs."""
+    stale_suites = superseded_suites(workflow_runs)
+    return latest([r for r in check_runs if r.get("check_suite") not in stale_suites])
+
+
 def decide(
     check_runs: list[dict],
     workflow_runs: list[dict],
@@ -313,13 +323,7 @@ def decide(
             )
         return "pending", _truncate(f"waiting on {len(names)}: {', '.join(names)}")
     ignore = {self_name} | set(ignored)
-    stale_suites = superseded_suites(workflow_runs)
-    active_checks = [
-        r
-        for r in check_runs
-        if r.get("check_suite") is None or r["check_suite"] not in stale_suites
-    ]
-    checks = [r for r in latest(active_checks) if r["name"] not in ignore]
+    checks = [r for r in active_runs(check_runs, workflow_runs) if r["name"] not in ignore]
     waiting = pending(checks, self_name)
     if waiting:
         return "pending", _truncate(f"waiting on {len(waiting)}: {', '.join(waiting)}")
@@ -455,7 +459,14 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
     for _ in range(polls):
         remaining = deadline - time.monotonic()
         try:
-            runs = latest(fetch(args.repo, args.ref, max(1.0, min(args.fetch_timeout, remaining))))
+            checks = fetch(args.repo, args.ref, max(1.0, min(args.fetch_timeout, remaining)))
+            workflows = []
+            if any(r.get("check_suite") is not None for r in checks):
+                budget = min(args.fetch_timeout, deadline - time.monotonic())
+                if budget <= 0:
+                    return None, "no time left to verify active suites"
+                workflows = fetch_workflow_runs(args.repo, args.ref, budget)
+            runs = active_runs(checks, workflows)
         except FetchError as exc:
             reason = str(exc)
             print(f"poll failed: {reason}", flush=True)
