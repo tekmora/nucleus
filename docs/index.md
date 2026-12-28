@@ -25,7 +25,7 @@ Pick the path that matches your task:
 
 ## 2. First Result (Zero-Setup Dry Run)
 
-In a Linux checkout of [`tekmora/nucleus`](https://github.com/tekmora/nucleus) with `bash`, `python3` and `nproc` from GNU Coreutils, inspect the complete build, module-signing, and artifact-gate plan without root privileges, network fetches, or kernel compilation:
+In a Linux checkout of [`tekmora/nucleus`](https://github.com/tekmora/nucleus) with Bash, Python 3.12 or newer and GNU Coreutils (including `nproc`), inspect the complete build, module-signing, and artifact-gate plan without root privileges, network fetches, or kernel compilation:
 
 ```bash
 git clone https://github.com/tekmora/nucleus.git
@@ -151,9 +151,12 @@ Wrap a compiled kernel into an unsigned UEFI PE binary with `systemd-ukify` and 
 
 ### Run Local Quality Gates
 
-Install ShellCheck, shfmt and actionlint on the host. With Python 3.12 or newer, run `python3 -m pip install --require-hashes -r requirements-test.txt` before running the checks.
+Install ShellCheck, shfmt and actionlint on the host. Use Python 3.12 or newer with virtual environment support. On Debian or Ubuntu, install `python3-venv` for the system interpreter. From the repository root, create a virtual environment with its own pip and install the pinned tools.
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --require-hashes -r requirements-test.txt
 make lint
 make test
 make docs-build

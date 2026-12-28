@@ -12,7 +12,7 @@ Nucleus builds Linux kernels from pinned upstream sources and packages them for 
 
 ## Preview a build
 
-From a Linux shell with Bash, Python 3 and GNU Coreutils (including `nproc`), preview the mainstream x86-64 build without compiling a kernel.
+From a Linux shell with Bash, Python 3.12 or newer and GNU Coreutils (including `nproc`), preview the mainstream x86-64 build without compiling a kernel.
 
 ```bash
 git clone https://github.com/tekmora/nucleus.git

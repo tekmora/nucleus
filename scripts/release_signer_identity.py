@@ -71,7 +71,10 @@ def load_signers_config(path: Path) -> dict[str, Any]:
     if not isinstance(legacy_tags, list) or not all(isinstance(t, str) for t in legacy_tags):
         raise ValueError("field 'legacy_tags' must be a list of strings")
 
-    transfer = data.get("transfer")
+    # Original v1 policies have no transfer key. A present record must be complete.
+    if "transfer" not in data:
+        return data
+    transfer = data["transfer"]
     if not isinstance(transfer, dict) or set(transfer) != {"repository", "previous", "tags"}:
         raise ValueError("invalid transfer record")
     for field in ("repository", "previous"):
@@ -104,9 +107,10 @@ def resolve_signer_identity(
     legacy_tags = set(config["legacy_tags"])
 
     # Never infer the trusted owner from a downloaded bundle or retry with a different owner.
-    transfer = config["transfer"]
+    transfer = config.get("transfer")
     if (
-        clean_server == "https://github.com"
+        transfer is not None
+        and clean_server == "https://github.com"
         and repo == transfer["repository"]
         and tag in transfer["tags"]
     ):

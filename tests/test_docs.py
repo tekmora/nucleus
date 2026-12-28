@@ -357,7 +357,7 @@ def test_security_md_mirrored_in_community():
 
     norm_root = root_security.replace(
         "[`versions.json`](versions.json)",
-        "[`versions.json`](https://github.com/cordanaLLM/nucleus/blob/main/versions.json)",
+        "[`versions.json`](https://github.com/tekmora/nucleus/blob/main/versions.json)",
     )
     assert norm_root == comm_security, (
         "docs/community/security.md must mirror SECURITY.md (differing only in versions.json link form)"
@@ -391,3 +391,16 @@ def test_no_document_claims_an_apt_archive():
     assert apt_archive_claims(files) == []
     planted = {"docs/packaging.md": "Published to apt.example.com via reprepro."}
     assert apt_archive_claims(planted) == ["docs/packaging.md"]
+
+
+def test_quickstart_prerequisites_and_signer_selection():
+    """Both entry points give the supported interpreter before the first command."""
+    for name in ("README.md", "docs/index.md"):
+        text = (REPO_ROOT / name).read_text()
+        assert "Python 3.12 or newer" in text.split("git clone", 1)[0]
+    guide = (REPO_ROOT / "docs/index.md").read_text()
+    assert guide.index("python3 -m venv") < guide.index("python -m pip install --require-hashes")
+    security = (REPO_ROOT / "SECURITY.md").read_text()
+    assert "release_signer_identity.py --repo tekmora/nucleus" in security
+    assert "transfer.tags" in security
+    assert "gh attestation verify" in security
