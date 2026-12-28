@@ -56,18 +56,50 @@ on:
   schedule:
     - cron: "*/10 * * * *"
 
-concurrency:
-  group: >-
-    required-checks-${{ github.event.workflow_run.head_sha ||
-    (github.event_name == 'schedule' && github.run_id) ||
-    github.sha }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 jobs:
+  targets:
+    name: List required check targets
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    outputs:
+      heads: ${{ steps.list.outputs.heads }}
+    steps:
+      - name: Pick commits
+        id: list
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          heads=$(
+            gh pr list --repo "${GITHUB_REPOSITORY}" --state open --draft=false --limit 99 --json headRefOid |
+              jq -ce --arg head "${GITHUB_SHA}" '
+                [.[].headRefOid, $head] | unique |
+                if length <= 100 and all(.[]; type == "string" and test("^[0-9a-f]{40}$"))
+                then . else error("Invalid commit list") end'
+          )
+          printf 'heads=%s\n' "${heads}" >> "${GITHUB_OUTPUT}"
+
   evaluate:
+    needs: targets
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'schedule' || needs.targets.result == 'success') }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        sha: >-
+          ${{ github.event_name == 'schedule' && fromJSON(needs.targets.outputs.heads) ||
+          fromJSON(format('["{0}"]', github.event.workflow_run.head_sha || github.sha)) }}
+    concurrency:
+      group: required-checks-${{ matrix.sha }}
+      cancel-in-progress: false
     name: Evaluate required checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -82,93 +114,33 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Pick commits
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          shas_file="${RUNNER_TEMP}/target-shas.txt"
-          : > "${shas_file}"
-          case "${EVENT_NAME}" in
-            workflow_run)
-              printf '%s\n' "${WORKFLOW_RUN_HEAD_SHA}" > "${shas_file}"
-              ;;
-            schedule)
-              mapfile -t open_shas < <(
-                gh pr list --repo "${REPO}" --state open --limit 99 \
-                  --json headRefOid,isDraft \
-                  --jq '.[] | select(.isDraft | not) | .headRefOid'
-              )
-              open_shas+=("${HEAD_SHA}")
-              count=0
-              for sha in "${open_shas[@]}"; do
-                if [[ -z "${sha}" ]]; then
-                  continue
-                fi
-                printf '%s\n' "${sha}" >> "${shas_file}"
-                count=$((count + 1))
-                if [[ "${count}" -ge 100 ]]; then
-                  break
-                fi
-              done
-              ;;
-            push)
-              printf '%s\n' "${HEAD_SHA}" > "${shas_file}"
-              ;;
-            *)
-              echo "::error::Unsupported event ${EVENT_NAME}" >&2
-              exit 1
-              ;;
-          esac
-
       - name: Post the required-checks status
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
+          SHA: ${{ matrix.sha }}
           TARGET_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          shas_file="${RUNNER_TEMP}/target-shas.txt"
-          mapfile -t shas < "${shas_file}"
           extra_args=()
           if [[ "${EVENT_NAME}" == "schedule" ]]; then
             extra_args+=(--only-if-pending)
           fi
-          overall_rc=0
-          count=0
-          for sha in "${shas[@]}"; do
-            if [[ -z "${sha}" ]]; then
-              continue
-            fi
-            count=$((count + 1))
-            if [[ "${count}" -gt 100 ]]; then
-              break
-            fi
-            rc=0
-            python3 scripts/required_checks_gate.py \
-              --once \
-              --post-status \
-              --repo "${REPO}" \
-              --ref "${sha}" \
-              --self required-checks \
-              --bound 19800 \
-              --exclude-workflow .github/workflows/required-aggregator.yml \
-              --ignore-check "Evaluate required checks" \
-              --ignore-check required-checks \
-              --allow-skip "Semgrep SAST" \
-              --allow-skip "Trivy Filesystem CVE Scan" \
-              --allow-skip "verify-tool-release" \
-              --target-url "${TARGET_URL}" \
-              "${extra_args[@]}" || rc=$?
-            if [[ "${rc}" -ne 0 ]]; then
-              overall_rc="${rc}"
-            fi
-          done
-          exit "${overall_rc}"
+          python3 scripts/required_checks_gate.py \
+            --once \
+            --post-status \
+            --repo "${REPO}" \
+            --ref "${SHA}" \
+            --self required-checks \
+            --bound 19800 \
+            --exclude-workflow .github/workflows/required-aggregator.yml \
+            --ignore-check "Evaluate required checks" \
+            --ignore-check "List required check targets" \
+            --ignore-check required-checks \
+            --allow-skip "Semgrep SAST" \
+            --allow-skip "Trivy Filesystem CVE Scan" \
+            --allow-skip "verify-tool-release" \
+            --target-url "${TARGET_URL}" \
+            "${extra_args[@]}"

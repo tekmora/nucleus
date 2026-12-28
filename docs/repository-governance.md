@@ -135,7 +135,10 @@ executes the branch's own copy of the gate with `statuses: write`, so a branch c
 own `success`, and a `pull_request` job would become a check that job discovery derives and the
 ruleset must require. A `workflow_run` run always executes the default branch's copy. A commit
 status carries no integration, so a writer who adds a workflow of their own to a branch can
-still post one; the ruleset's review and signature rules, not the status, stop that branch. On each trigger the job runs once, posts the
+still post one; the ruleset's review and signature rules, not the status, stop that branch. The scheduled sweep lists up to 99 non-draft heads plus the default branch and evaluates
+up to three distinct commits at a time. Every trigger uses the same concurrency group per commit.
+A sweep cannot overwrite a newer decision for the same commit while another job is evaluating it.
+Each evaluation runs once, posts the
 `required-checks` commit status (`pending`, `success`, or `failure` with a description truncated
 to at most 140 characters), and exits 0 whenever the status was posted so a failing pull request
 never paints the default branch's rollup red through `workflow_run`. If fetching or posting fails,

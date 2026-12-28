@@ -988,9 +988,45 @@ def test_required_aggregator_contract():
     assert parsed["jobs"]["evaluate"]["permissions"]["statuses"] == "write"
     # Evaluations are queued per SHA, so closely spaced workflow_run completions never cancel
     # an active status evaluation.
-    concurrency = parsed["concurrency"]
+    evaluate = parsed["jobs"]["evaluate"]
+    concurrency = evaluate["concurrency"]
     assert concurrency["cancel-in-progress"] is False
-    assert "github.event.workflow_run.head_sha" in concurrency["group"]
+    assert concurrency["group"] == "required-checks-${{ matrix.sha }}"
+    assert evaluate["steps"][-1]["env"]["SHA"] == "${{ matrix.sha }}"
+    assert '--ref "${SHA}"' in run
+    sources = evaluate["strategy"]["matrix"]["sha"]
+    assert "github.event.workflow_run.head_sha || github.sha" in sources
+    assert "needs.targets.outputs.heads" in sources
+    assert evaluate["strategy"]["fail-fast"] is False
+    assert "statuses" not in parsed["jobs"]["targets"]["permissions"]
+
+
+@pytest.mark.parametrize("bad", ["", "not-a-sha", "api-error"])
+def test_sweep_validates_unique_commit_targets(tmp_path, bad):
+    workflow = yaml.safe_load((WORKFLOWS_DIR / "required-aggregator.yml").read_text())
+    step = workflow["jobs"]["targets"]["steps"][0]
+    head = "b" * 40
+    pr = bad or "a" * 40
+    fixture = json.dumps([{"headRefOid": value} for value in (pr, pr, head)])
+    output = tmp_path / "output"
+    stub = tmp_path / "gh"
+    stub.write_text(
+        "#!/bin/sh\nexit 1\n" if bad == "api-error" else f"#!/bin/sh\necho '{fixture}'\n"
+    )
+    stub.chmod(0o755)
+    env = dict(
+        os.environ,
+        PATH=f"{tmp_path}:{os.environ['PATH']}",
+        GITHUB_SHA=head,
+        GITHUB_OUTPUT=str(output),
+        GITHUB_REPOSITORY="test/repo",
+    )
+    result = subprocess.run(["bash", "-c", step["run"]], env=env, timeout=10, check=False)
+    if bad:
+        assert result.returncode != 0 and not output.exists()
+    else:
+        assert result.returncode == 0
+        assert json.loads(output.read_text().removeprefix("heads=")) == [pr, head]
 
 
 def _security_gate_job():
