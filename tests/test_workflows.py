@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
@@ -868,6 +869,7 @@ def _run_guard(token_set: str) -> subprocess.CompletedProcess:
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -1104,7 +1106,11 @@ def test_security_gate_fails_on_failed_or_cancelled_scans(results, expected):
     for job, result in results.items():
         env[f"{job.upper()}_RESULT"] = result
     res = subprocess.run(
-        [bash, "-c", gate["steps"][-1]["run"]], env=env, capture_output=True, text=True
+        [bash, "-c", gate["steps"][-1]["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == expected, f"{results}: {res.stdout}{res.stderr}"
 
@@ -1271,7 +1277,9 @@ def test_hook_engine_finds_the_ci_pin():
     found = []
     for wf in sorted(WORKFLOWS_DIR.glob("*.yml")):
         cmd = f'file="{wf}"; {pipeline}'
-        res = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True)
+        res = subprocess.run(
+            ["sh", "-c", cmd], capture_output=True, text=True, check=True, timeout=CLI_TIMEOUT
+        )
         lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
         found.extend(line.split("=", 1)[1] for line in lines if line.startswith("PRAETOR_REF="))
 
@@ -1304,7 +1312,7 @@ def test_actionlint_passes():
 
     workflows = list(WORKFLOWS_DIR.glob("*.yml"))
     cmd = [actionlint_bin] + [str(w) for w in workflows]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=CLI_TIMEOUT)
     assert res.returncode == 0, f"actionlint failed on workflows:\n{res.stdout}\n{res.stderr}"
 
 
@@ -1346,6 +1354,7 @@ def _run_metadata_gate(
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -1431,6 +1440,7 @@ def _resolve_landed_pull(tmp_path: Path, pulls: list) -> tuple[subprocess.Comple
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     values: dict[str, str] = {}
     lines = output.read_text(encoding="utf-8").splitlines()
@@ -2116,6 +2126,7 @@ def _run_module_step(run: str, cwd: Path) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 

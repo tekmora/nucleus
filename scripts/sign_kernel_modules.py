@@ -66,7 +66,10 @@ class SigningError(RuntimeError):
 
 
 def run(argv: Sequence[str], what: str) -> bytes:
-    result = subprocess.run(list(argv), capture_output=True, check=False)
+    try:
+        result = subprocess.run(list(argv), capture_output=True, check=False, timeout=300)
+    except subprocess.TimeoutExpired as exc:
+        raise SigningError(f"{what} timed out after {exc.timeout}s") from exc
     if result.returncode != 0:
         detail = result.stderr.decode(errors="replace").strip().splitlines()[-1:] or [""]
         raise SigningError(f"{what} failed (exit {result.returncode}): {detail[0]}")

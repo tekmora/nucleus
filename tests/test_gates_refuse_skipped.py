@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
@@ -52,6 +53,7 @@ def _security_gate(event: str, code: str, **results: str) -> subprocess.Complete
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -187,7 +189,9 @@ def _main_with_polls(tmp_path, polls: list[str], *extra: str) -> subprocess.Comp
         "--self",
         "required-checks",
     ]
-    return subprocess.run([*args, *extra], capture_output=True, text=True, env=env, check=False)
+    return subprocess.run(
+        [*args, *extra], capture_output=True, text=True, env=env, check=False, timeout=CLI_TIMEOUT
+    )
 
 
 def _main_with_stub(tmp_path, lines: str, *extra: str) -> subprocess.CompletedProcess:

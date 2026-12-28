@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -138,7 +139,7 @@ def test_shellcheck_clean():
     """Ensure scripts pass ShellCheck with 0 warnings."""
     scripts = list((REPO_ROOT / "scripts").glob("*.sh"))
     cmd = ["shellcheck", "-s", "bash"] + [str(s) for s in scripts]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=CLI_TIMEOUT)
     assert result.returncode == 0, f"ShellCheck failed:\n{result.stdout}\n{result.stderr}"
 
 

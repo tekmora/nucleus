@@ -373,8 +373,8 @@ out at that commit, builds `praetorctl` from it and runs:
    `<!-- caveman:on -->`, the exemption praetor documents for text that must stay in full
    sentences; the Text Register block after it is rendered from `.standards.yaml`.
 
-The lock's `pinned_version` and the `version` of each entry, `v0.0.0+catalog.3536de06c71a`,
-name the catalog content, not a praetor release: `praetorctl adopt` takes the first twelve hex
+The lock's `pinned_version` and the `version` of each entry
+identify the catalog. Praetor takes the first twelve hex
 digits of a digest over every archetype and facet under praetor's `.config/archetypes/`, so the
 version moves when that catalog changes and stays put when only praetor's code does. No check
 reads it; the digests hold the vendored catalog to the lock. The version does not name the
@@ -401,14 +401,13 @@ Pass it to the Makefile targets as `PRAETORCTL=<bin dir>/praetorctl`.
 1. Choose the new praetor commit and build `praetorctl` from it as above.
 2. Compare the five vendored files with praetor's copies at that commit:
    `.config/archetypes/os-image.yaml` and `.config/archetypes/facets/{security-high,api-public,docs-seoportal,agent-sandboxed}.yaml`.
-3. Regenerate `.standards.lock` in a scratch clone of this repository, never in your working
-   checkout:
-   `praetorctl adopt --force --profile os-image --lock-source-root <praetor checkout>`.
-   Copy back the five files if any differs, and `.standards.lock` if it differs from the
-   committed one; the lock can change while the five files do not, because its version
-   covers every archetype and facet in praetor's catalog. Copy back nothing else; adoption
-   rewrites many other files, and none of them belongs to a re-pin. praetor has no lock-only
-   command yet.
+3. Preview the managed files with
+   `praetorctl profile set --dry-run --lock-source-root <praetor checkout>`.
+   Run it again without `--dry-run` to refresh the vendored catalog and `.standards.lock`.
+   The catalog version can change even when all five files stay the same.
+   Refresh Markdown dependencies as a pair from a new adoption with the same profile and
+   facets. Check both files against the pinned engine's `tools/markdownlint/package.json` and
+   `tools/markdownlint/package-lock.json` before running `make docs-lint`.
 4. Set `PRAETOR_REF` in `.github/workflows/ci.yml` to the full SHA.
 5. Run `make governance-check PRAETOR_SRC=<praetor checkout>`, `make context`,
    `make ruleset`, `make lint` and `make test`, and commit every file they changed.

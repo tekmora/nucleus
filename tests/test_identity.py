@@ -14,6 +14,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from process_deadlines import CLI_TIMEOUT
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # The pre-move identities: the old owner's repositories, site and registry
@@ -89,6 +91,7 @@ def _tracked_files() -> list[str]:
         cwd=REPO_ROOT,
         capture_output=True,
         check=True,
+        timeout=CLI_TIMEOUT,
     )
     return [name for name in result.stdout.decode("utf-8").split("\0") if name]
 

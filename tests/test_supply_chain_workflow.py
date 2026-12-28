@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "supply-chain.yml"
@@ -75,6 +76,7 @@ def _run(tmp_path: Path, tag: str = TAG, cosign_fail: bool = False, mutate=None)
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     return result, log.read_text(encoding="utf-8")
 

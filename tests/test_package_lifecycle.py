@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 import scripts.package_lifecycle as plc
 
@@ -47,7 +48,7 @@ def test_subprocess_refusal_when_non_root(tmp_path: Path) -> None:
         "--release",
         str(tmp_path),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=CLI_TIMEOUT)
     assert res.returncode == 1
     assert "package_lifecycle:" in res.stderr
     assert "throwaway container" in res.stderr
@@ -395,3 +396,10 @@ def test_an_upgrade_that_removes_the_previous_kernel_is_refused(
         f"missing installed kernel image: {mock_lifecycle_env['fake_root']}/boot/vmlinuz-{prev_kr}"
         in (capsys.readouterr().err)
     )
+
+
+def test_package_operations_have_deadlines(stalled_command):
+    with pytest.raises(subprocess.TimeoutExpired):
+        plc._run_cmd(["dpkg", "--purge", "example"])
+    with pytest.raises(subprocess.TimeoutExpired):
+        plc.verify_dpkg_status("example")

@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASH = shutil.which("bash")
@@ -28,7 +29,10 @@ pytestmark = pytest.mark.skipif(BASH is None or MAKE is None, reason="needs bash
 def tree(tmp_path):
     """A git repository holding a copy of every tracked file, modes included."""
     listed = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "ls-files", "-z"], capture_output=True, check=True
+        ["git", "-C", str(REPO_ROOT), "ls-files", "-z"],
+        capture_output=True,
+        check=True,
+        timeout=CLI_TIMEOUT,
     ).stdout.split(b"\0")
     root = tmp_path / "nucleus"
     for name in filter(None, listed):
@@ -38,15 +42,19 @@ def tree(tmp_path):
         target = root / name.decode()
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
-    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(["git", "init", "-q", str(root)], check=True, timeout=CLI_TIMEOUT)
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True, timeout=CLI_TIMEOUT)
     return root
 
 
 def _make(tree: Path, target: str, path: str | None = None) -> subprocess.CompletedProcess:
     env = {**os.environ, "PATH": path or os.environ["PATH"]}
     return subprocess.run(
-        [MAKE, "-s", "-C", str(tree), target], capture_output=True, text=True, env=env
+        [MAKE, "-s", "-C", str(tree), target],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -116,7 +124,9 @@ def test_fmt_check_fails_when_a_tool_is_missing(tree, tmp_path, missing):
 def _audit(tree: Path, path: str | None = None) -> subprocess.CompletedProcess:
     env = {**os.environ, "PATH": path or os.environ["PATH"]}
     script = tree / "scripts" / "audit-repository-health.sh"
-    return subprocess.run([BASH, str(script)], capture_output=True, text=True, env=env)
+    return subprocess.run(
+        [BASH, str(script)], capture_output=True, text=True, env=env, timeout=CLI_TIMEOUT
+    )
 
 
 AUDIT_TOOLS = ("shellcheck", "yamllint", "actionlint")

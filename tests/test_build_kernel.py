@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BUILD = REPO_ROOT / "scripts" / "build_kernel.sh"
@@ -37,6 +38,7 @@ def _run(script: Path, *args: str, cwd: Path = REPO_ROOT, env: dict | None = Non
         cwd=cwd,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -125,13 +127,17 @@ def test_a_release_candidate_package_version_sorts_before_the_release(tmp_path):
         compare = ["dpkg", "--compare-versions"]
         assert (
             subprocess.run(
-                [*compare, f"{base}~rc{rc}-lusoris1", "lt", f"{base}-lusoris1"], check=False
+                [*compare, f"{base}~rc{rc}-lusoris1", "lt", f"{base}-lusoris1"],
+                check=False,
+                timeout=CLI_TIMEOUT,
             ).returncode
             == 0
         )
         assert (
             subprocess.run(
-                [*compare, f"{base}-rc{rc}-lusoris1", "lt", f"{base}-lusoris1"], check=False
+                [*compare, f"{base}-rc{rc}-lusoris1", "lt", f"{base}-lusoris1"],
+                check=False,
+                timeout=CLI_TIMEOUT,
             ).returncode
             != 0
         )
@@ -156,7 +162,12 @@ def test_a_later_revision_is_a_newer_package_version():
         ("7.2.8-lusoris9", "7.2.8-lusoris10"),
         ("7.3~rc5-lusoris2", "7.3-lusoris1"),
     ):
-        assert subprocess.run([*compare, older, "lt", newer], check=False).returncode == 0, (
+        assert (
+            subprocess.run(
+                [*compare, older, "lt", newer], check=False, timeout=CLI_TIMEOUT
+            ).returncode
+            == 0
+        ), (
             older,
             newer,
         )
@@ -388,6 +399,7 @@ def test_record_py_records_module_symvers_sha256_and_symbols(tmp_path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 0, res.stderr
     data = json.loads(record_file.read_text(encoding="utf-8"))
@@ -436,6 +448,7 @@ def test_record_py_fails_when_module_symvers_missing(tmp_path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
 
