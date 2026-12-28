@@ -162,9 +162,24 @@ def _check_table_assets_match_publish_globs(workflow: dict, install_content: str
     ]
 
     table_assets = re.findall(r"^\|\s*`([^`]+)`\s*\|", install_content, re.MULTILINE)
-    assert len(table_assets) == 11, (
-        f"Expected 11 table assets in docs/install.md, found {len(table_assets)}: {table_assets}"
-    )
+    assert len(table_assets) == len(set(table_assets)), "Duplicate install asset"
+    # Two upload patterns expand to multiple files. A single match would
+    # hide a missing package or signature even with full pattern coverage.
+    groups = {
+        "*.deb": {
+            "linux-image-<kernelrelease>_<pkgversion>_amd64.deb",
+            "linux-headers-<kernelrelease>_<pkgversion>_amd64.deb",
+            "linux-libc-dev_<pkgversion>_amd64.deb",
+        },
+        "SHA256SUMS*": {"SHA256SUMS", "SHA256SUMS.bundle"},
+    }
+    for pattern in globs:
+        matches = set(fnmatch.filter(table_assets, pattern))
+        assert matches, f"Missing from docs/install.md: {pattern}"
+        if pattern in groups:
+            assert matches == groups[pattern], f"Incomplete asset group: {pattern}"
+        else:
+            assert len(matches) == 1, f"Unexpected asset group: {pattern}"
     for asset in table_assets:
         matched = any(fnmatch.fnmatch(asset, g) for g in globs)
         assert matched, (

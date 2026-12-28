@@ -51,28 +51,22 @@ python3 scripts/verify_kernel_requirement.py \
 
 ## 3. How the Build & Release Pipeline Works
 
-Instead of compiling kernels inside VM image builders, `nucleus` runs a dedicated verification and packaging pipeline:
+Nucleus builds the kernel once so image builders can verify and reuse the packages. CI tests three architectures. Only **x86_64** packages go to GitHub Releases.
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    participant SRC as kernel.org & google/bbr
-    participant NUC as tekmora/nucleus (CI & Release Build)
-    participant GH as GitHub Releases
-    participant CON as Downstream (imago & Aegis-OS)
-
-    SRC->>NUC: Fetch tarball/tag & verify OpenPGP signature + SHA-256 / commit
-    NUC->>NUC: Apply patches/bbr3 & resolve layered kconfig (survival + required-config checks)
-    NUC->>NUC: make bindeb-pkg + post-build module signing (sign_kernel_modules.py)
-    NUC->>NUC: Artifact gate (dpkg-deb + kernel header) & QEMU TCG boot smoke
-    NUC->>NUC: Stage unsigned x86_64 UKI (.efi), Syft SBOMs, SLSA L3 provenance & Cosign bundle
-    NUC->>GH: Publish x86_64 .deb packages, vmlinuz, .config, UKI, SHA256SUMS & manifest
-    NUC->>CON: repository_dispatch (kernel_release_published)
-    CON->>GH: Verify Cosign bundle & SHA256SUMS before consuming packages
+flowchart TD
+    source["kernel.org or google/bbr"] --> verify["Verify source and apply patches"]
+    verify --> build["Build and boot the kernel"]
+    build --> sign["Sign SHA256SUMS"]
+    sign --> publish["Publish to GitHub Releases"]
+    publish --> check["Verify before installing"]
 ```
 
-- **Build Matrix (`.github/workflows/build-matrix.yml`)**: Compiles all 4 streams across `x86_64` (native), `arm64` (native on `ubuntu-24.04-arm`), and `riscv64` (cross-compiled), gates every package, boots every kernel under QEMU TCG, checks `ukify` UKI synthesis on `x86_64` and `arm64`, verifies byte-for-byte reproducibility of `mainstream`/`x86_64` with a shared `--module-key`, and compiles out-of-tree OpenZFS and NVIDIA open GPU kernel modules against the built `x86_64` headers.
-- **Release Pipeline (`.github/workflows/publish-release.yml` + `.github/workflows/release-build.yml`)**: Triggered by tags matching `v<version>-<stream>-lusoris<N>`. Builds and boots the `x86_64` stream in a read-only checkout mount without credentials, stages `linux-<stream>-<version>-uki.efi` via `scripts/stage_release_uki.sh`, attests SLSA Build Level 3 provenance, signs `SHA256SUMS` keyless with Cosign, writes `kernel-<stream>.manifest.json`, and verifies the published release in `.github/workflows/supply-chain.yml`.
+**What CI tests.** The [build matrix](https://github.com/tekmora/nucleus/blob/main/.github/workflows/build-matrix.yml) builds all four streams for `x86_64`, `arm64` and `riscv64`. It checks the packages and boots each kernel in QEMU. It also checks UKI generation on `x86_64` and `arm64`, tests reproducibility on `mainstream/x86_64` with a shared module key, and compiles OpenZFS and NVIDIA modules against the `x86_64` headers.
+
+**What you can download.** A tag matching `v<version>-<stream>-lusoris<N>` starts the [release workflow](https://github.com/tekmora/nucleus/blob/main/.github/workflows/publish-release.yml). The [release build](https://github.com/tekmora/nucleus/blob/main/.github/workflows/release-build.yml) produces Debian packages, the kernel image, its configuration and an unsigned Unified Kernel Image (UKI).
+
+**Before installing**, [verify the Cosign bundle, checksums and provenance](install.md). The signature covers the checksums. It does not sign the UKI for Secure Boot.
 
 ---
 

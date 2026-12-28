@@ -8,7 +8,7 @@
 
 A kernel release is tagged `v<version>-<stream>-lusoris<N>` ([Packaging](packaging.md), section 5.4). Pick the tag from the [releases list](https://github.com/tekmora/nucleus/releases): on the forge, Latest marks the newest `mainstream` kernel release, while release candidates (`~rc` versions) are marked as prereleases and repository tooling releases (`nucleus-v*`) are not-latest. Releases published before this rule took effect keep their old marking, so a tooling release can still show as Latest until the next `mainstream` release.
 
-Each kernel release carries eleven assets, the files the `Publish to GitHub Release` step of `.github/workflows/publish-release.yml` uploads:
+The [publish workflow](https://github.com/tekmora/nucleus/blob/main/.github/workflows/publish-release.yml) uploads the following files. The 20 legacy releases listed in `release-signers.json` predate both the Unified Kernel Image (UKI) and the provenance bundle.
 
 | Asset | Content |
 | :--- | :--- |
@@ -17,10 +17,11 @@ Each kernel release carries eleven assets, the files the `Publish to GitHub Rele
 | `linux-libc-dev_<pkgversion>_amd64.deb` | Kernel headers for userspace |
 | `vmlinuz-<kernelrelease>` | The kernel image of the image package, as a single file |
 | `kernel-<stream>-x86_64.config` | The resolved configuration, the same file as `/boot/config-<kernelrelease>` |
+| `linux-<stream>-<version>-lusoris<N>-uki.efi` | Unified Kernel Image for x86_64. The signed checksums cover this file, but it has no Secure Boot signature. Use the upstream version from the tag, including any `-rc` suffix. |
 | `kernel-<stream>.cdx.json` | CycloneDX inventory of the release directory (`syft`) |
 | `kernel-<stream>.spdx.json` | SPDX inventory of the release directory (`syft`) |
-| `kernel-<stream>.manifest.json` | Digests and provenance for `cordanaLLM/imago` (`imago.nucleus.kernel-artifact.v1`) |
-| `SHA256SUMS` | Checksums of the seven files above the manifest |
+| `kernel-<stream>.manifest.json` | Digests and provenance for [imago](https://github.com/tekmora/imago) (`imago.nucleus.kernel-artifact.v1`) |
+| `SHA256SUMS` | Checksums of the files listed above the manifest |
 | `SHA256SUMS.bundle` | Keyless cosign signature and certificate over `SHA256SUMS` |
 | `kernel-<stream>.provenance.sigstore.json` | SLSA Build Level 3 build provenance attestation bundle (`actions/attest-build-provenance`) |
 
@@ -56,13 +57,13 @@ For a transferred release with an attestation, use the downloaded bundle and rep
 gh attestation verify "<file>" -R cordanaLLM/nucleus --bundle "kernel-<stream>.provenance.sigstore.json"
 ```
 
-For releases built under Tekmora, use `-R tekmora/nucleus` instead. Select the expected owner before running the check. Stop on any failure. Then verify all downloaded files against the signed checksums:
+For releases built under Tekmora, use `-R tekmora/nucleus` instead. Select the expected owner before running the check. Stop on any failure. Then check every file listed in the signed checksum file:
 
 ```bash
 sha256sum -c SHA256SUMS
 ```
 
-Seven lines end in `OK`. The manifest, the provenance bundle, and the cosign bundle are not listed, because the workflow writes them after the checksum file.
+Expect one `OK` for every entry in the verified checksum file, including the UKI when present. Stop if any file is missing or fails verification. The manifest, the provenance bundle, and the cosign bundle are not listed, because the workflow writes them after the checksum file.
 
 Before the workflow signs, `scripts/check_kernel_artifacts.py` has opened every package and `scripts/boot_smoke.py` has booted the kernel under QEMU ([Packaging](packaging.md), sections 2.4 and 2.5).
 

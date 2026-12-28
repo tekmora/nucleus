@@ -1,6 +1,6 @@
 ---
 site_name: nucleus
-site_description: Hardened Linux kernel builds, Debian packages, and x86_64 Unified Kernel Images across four streams and three architectures
+site_description: Build hardened Linux kernels for x86_64, arm64 and riscv64. Verify x86_64 Debian packages and Unified Kernel Images with signed checksums.
 site_url: https://tekmora.github.io/nucleus/
 repo_url: https://github.com/tekmora/nucleus
 repo_name: tekmora/nucleus
