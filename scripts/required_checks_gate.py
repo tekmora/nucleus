@@ -298,6 +298,15 @@ def active_runs(check_runs: list[dict], workflow_runs: list[dict]) -> list[dict]
     return latest([r for r in check_runs if r.get("check_suite") not in stale_suites])
 
 
+def workflow_problems(workflows: list[dict]) -> list[str]:
+    """A startup failure or cancellation may leave no failing check run at all."""
+    return [
+        f"{r['name']}: {r.get('conclusion')}"
+        for r in workflows
+        if r.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS
+    ]
+
+
 def decide(
     check_runs: list[dict],
     workflow_runs: list[dict],
@@ -327,18 +336,12 @@ def decide(
     waiting = pending(checks, self_name)
     if waiting:
         return "pending", _truncate(f"waiting on {len(waiting)}: {', '.join(waiting)}")
-    # A workflow can fail with no failing check run: startup_failure creates none, and a
-    # cancelled run never registers the jobs its needs: would have started.
     problems = evaluate(
         checks,
         self_name,
         set(allow_skip),
         skip_ok_suites=scheduled_suites(workflow_runs),
-    ) + [
-        f"{r['name']}: {r.get('conclusion')}"
-        for r in wf_latest
-        if r.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS
-    ]
+    ) + workflow_problems(wf_latest)
     if problems:
         extra = f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""
         return "failure", _truncate(f"{problems[0]}{extra}")
@@ -449,7 +452,7 @@ def run_once(args: argparse.Namespace) -> int:
 def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
     """Poll until two consecutive polls see the same check names and none pending.
 
-    (runs, "") when they settle; (None, reason) when the deadline passes first.
+    Return runs and any workflow failures, or (None, reason) at the deadline.
     """
     deadline = time.monotonic() + args.timeout
     # A bound on the loop as well as the clock: a poll takes at least one second.
@@ -460,12 +463,13 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
         remaining = deadline - time.monotonic()
         try:
             checks = fetch(args.repo, args.ref, max(1.0, min(args.fetch_timeout, remaining)))
-            workflows = []
-            if any(r.get("check_suite") is not None for r in checks):
-                budget = min(args.fetch_timeout, deadline - time.monotonic())
-                if budget <= 0:
-                    return None, "no time left to verify active suites"
-                workflows = fetch_workflow_runs(args.repo, args.ref, budget)
+            budget = min(args.fetch_timeout, deadline - time.monotonic())
+            if budget <= 0:
+                if unfinished := pending(checks, args.self_name):
+                    return None, f"still pending: {', '.join(unfinished)}"
+                return None, "no time left to verify active suites"
+            workflows = fetch_workflow_runs(args.repo, args.ref, budget)
+            current = latest_workflows(workflows, set(args.exclude_workflows))
             runs = active_runs(checks, workflows)
         except FetchError as exc:
             reason = str(exc)
@@ -475,9 +479,10 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
                 break
             continue
         waiting = pending(runs, args.self_name)
+        waiting.extend(r["name"] for r in current if r.get("status") != "completed")
         names = {check_key(r) for r in runs}
         if not waiting and names == settled:
-            return runs, ""
+            return runs, ", ".join(workflow_problems(current))
         if waiting:
             print(f"waiting on {len(waiting)}: {', '.join(waiting)}", flush=True)
         else:
@@ -529,6 +534,8 @@ def main(argv: list[str] | None = None) -> int:
     for run in sorted(runs, key=lambda r: r["name"]):
         print(f"{run['name']}: {run['conclusion']}")
     problems = evaluate(runs, args.self_name, set(args.allow_skip))
+    if reason:
+        problems.append(reason)
     for problem in problems:
         print(f"::error::{problem}", file=sys.stderr)
     return 1 if problems else 0

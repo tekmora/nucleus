@@ -164,6 +164,7 @@ def _main_with_polls(tmp_path, polls: list[str], *extra: str) -> subprocess.Comp
     stub = bin_dir / "gh"
     stub.write_text(
         "#!/usr/bin/env bash\n"
+        '[[ "$*" == *"/actions/runs?"* ]] && exit 0\n'
         f"n=$(cat {counter}); echo $((n + 1)) >{counter}\n"
         f'[ "$n" -lt {len(polls)} ] || n={len(polls) - 1}\n'
         f'cat "{tmp_path}/poll$n.jsonl"\n',
@@ -322,7 +323,10 @@ def _main_with_gh(tmp_path, body: str, *extra: str) -> tuple[subprocess.Complete
     bin_dir.mkdir()
     (tmp_path / "poll.jsonl").write_text(PENDING, encoding="utf-8")
     stub = bin_dir / "gh"
-    stub.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+    stub.write_text(
+        f'#!/usr/bin/env bash\n[[ "$*" == *"/actions/runs?"* ]] && exit 0\n{body}\n',
+        encoding="utf-8",
+    )
     stub.chmod(0o755)
     env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
     argv = [sys.executable, str(GATE_SCRIPT), "--repo", "o/r", "--ref", "abc",
@@ -369,7 +373,15 @@ def test_a_failing_gh_api_call_is_retried_then_named(tmp_path):
 
 
 RAW_QUOTA_CHECK_RUNS_PAGE = {
-    "workflow_runs": [{"id": 20, "check_suite_id": 10, "path": "ci.yml"}],
+    "workflow_runs": [
+        {
+            "id": 20,
+            "check_suite_id": 10,
+            "path": "ci.yml",
+            "status": "completed",
+            "conclusion": "success",
+        }
+    ],
     "total_count": 3,
     "check_runs": [
         {

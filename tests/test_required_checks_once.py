@@ -1220,3 +1220,20 @@ def test_unidentified_success_cannot_replace_failure(app):
     good = _check("tests", "success", run_id=11)
     bad["app"] = good["app"] = app
     assert gate.evaluate(gate.latest([bad, good]), "required-checks", set()) == ["tests: failure"]
+
+
+@pytest.mark.parametrize("conclusion", ["startup_failure", "cancelled", "failure"])
+def test_poll_refuses_replacement_with_no_checks(monkeypatch, conclusion, capsys):
+    workflows = [
+        _wf(run_id=10, check_suite_id=100),
+        _wf(run_id=11, check_suite_id=101, conclusion=conclusion),
+    ]
+    runs = [
+        _check("tests", "failure", run_id=10, check_suite=100),
+        _check("lint", "success", run_id=12, check_suite=102),
+    ]
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: workflows)
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main(args) == 1
+    assert f"build-matrix: {conclusion}" in capsys.readouterr().err
