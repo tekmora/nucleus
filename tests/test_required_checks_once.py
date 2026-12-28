@@ -1237,6 +1237,34 @@ def test_review_quota_does_not_replace_another_apps_check(quota):
     assert gate.latest([replacement, failed]) == [replacement]
 
 
+@pytest.mark.parametrize("quota", [_coderabbit_rate_limit_check, _sourcery_quota_check])
+def test_review_quota_cannot_clear_the_same_apps_failure(quota):
+    verification = _check("CI", "success", run_id=12)
+    limited = quota(id=11)
+    failed = quota(id=9, conclusion="failure")
+    repeated = quota(id=10)
+    passed = quota(id=13, conclusion="success")
+    for rows in ([limited, repeated, failed], [failed, repeated, limited]):
+        state, reason = gate.decide(
+            [verification, *rows], [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW
+        )
+        assert state == "failure"
+        assert failed["name"] in reason
+        assert gate.latest([passed, *rows]) == [passed]
+        assert gate.latest([*rows, passed]) == [passed]
+    assert gate.latest([failed, passed, quota(id=14)]) == [quota(id=14)]
+
+
+def test_fetch_requests_the_prior_results_for_each_app(monkeypatch):
+    def run(command, **kwargs):
+        assert "--paginate" in command
+        assert "repos/org/repo/commits/head/check-runs?filter=all&per_page=100" in command
+        return subprocess.CompletedProcess(command, 0, stdout="")
+
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    assert gate.fetch("org/repo", "head", 1) == []
+
+
 def test_fetch_preserves_active_failure_until_superseded_suites_are_removed(monkeypatch):
     old = _wf(run_id=10, check_suite_id=100)
     active = _wf(run_id=11, check_suite_id=101)

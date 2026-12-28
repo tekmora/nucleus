@@ -132,7 +132,7 @@ def _gh(repo: str, ref: str, timeout: float) -> str:
             "gh",
             "api",
             "--paginate",
-            f"repos/{repo}/commits/{ref}/check-runs?per_page=100",
+            f"repos/{repo}/commits/{ref}/check-runs?filter=all&per_page=100",
             "--jq",
             CHECK_RUNS_JQ,
         ],
@@ -167,6 +167,7 @@ def latest(runs: list[dict]) -> list[dict]:
     """Only a newer run from the same GitHub App can replace a named check."""
     unidentified = []
     newest: dict[tuple[int | None, str], dict] = {}
+    reviewed: dict[tuple[int | None, str], dict] = {}
     for run in runs:
         key = check_key(run)
         if key[0] is None:
@@ -174,6 +175,13 @@ def latest(runs: list[dict]) -> list[dict]:
             continue
         if key not in newest or run["id"] > newest[key]["id"]:
             newest[key] = run
+        if not is_quota_limited(run) and (key not in reviewed or run["id"] > reviewed[key]["id"]):
+            reviewed[key] = run
+    # An allowance notice is not a replacement review. Keep an unresolved result
+    # visible, but never borrow an old success as positive evidence for the head.
+    for key, prior in reviewed.items():
+        if is_quota_limited(newest[key]) and prior["conclusion"] != "success":
+            newest[key] = prior
     return unidentified + list(newest.values())
 
 
