@@ -1237,3 +1237,22 @@ def test_poll_refuses_replacement_with_no_checks(monkeypatch, conclusion, capsys
     args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
     assert gate.main(args) == 1
     assert f"build-matrix: {conclusion}" in capsys.readouterr().err
+
+
+def test_poll_ignored_success_cannot_verify_quota_only_result(monkeypatch, capsys):
+    runs = [_check("aggregator"), _sourcery_quota_check()]
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [])
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main([*args, "--ignore-check", "aggregator"]) == 1
+    assert "nothing was verified" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("event", "code"), [("schedule", 0), ("workflow_run", 0), ("push", 1)])
+def test_poll_uses_same_skip_eligibility_as_the_sweep(monkeypatch, event, code):
+    runs = [_check("lint"), _check("weekly", "skipped", run_id=12, check_suite=123)]
+    workflows = [_wf(event=event, check_suite_id=123)]
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: workflows)
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main(args) == code

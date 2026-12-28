@@ -393,22 +393,28 @@ def post_status(
     _gh_api(api_args, timeout)
 
 
+def decision_for_args(
+    args: argparse.Namespace, check_runs: list[dict], wf_runs: list[dict]
+) -> tuple[str, str]:
+    now_dt = _parse_iso(args.now) if args.now else datetime.now(UTC)
+    return decide(
+        check_runs,
+        wf_runs,
+        args.self_name,
+        set(args.allow_skip),
+        set(args.exclude_workflows),
+        args.bound,
+        now_dt,
+        set(args.ignore_checks),
+    )
+
+
 def run_once(args: argparse.Namespace) -> int:
     """Evaluate required checks once and optionally post the commit status."""
     try:
         wf_runs = fetch_workflow_runs(args.repo, args.ref, args.fetch_timeout)
         check_runs = fetch(args.repo, args.ref, args.fetch_timeout)
-        now_dt = _parse_iso(args.now) if args.now else datetime.now(UTC)
-        state, description = decide(
-            check_runs,
-            wf_runs,
-            args.self_name,
-            set(args.allow_skip),
-            set(args.exclude_workflows),
-            args.bound,
-            now_dt,
-            set(args.ignore_checks),
-        )
+        state, description = decision_for_args(args, check_runs, wf_runs)
         if args.only_if_pending and state in {"success", "failure"}:
             previous = latest_status(args.repo, args.ref, args.self_name, args.fetch_timeout)
             if previous == state:
@@ -452,7 +458,7 @@ def run_once(args: argparse.Namespace) -> int:
 def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
     """Poll until two consecutive polls see the same check names and none pending.
 
-    Return runs and any workflow failures, or (None, reason) at the deadline.
+    Return runs and any gate failure, or (None, reason) at the deadline.
     """
     deadline = time.monotonic() + args.timeout
     # A bound on the loop as well as the clock: a poll takes at least one second.
@@ -470,7 +476,9 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
                 return None, "no time left to verify active suites"
             workflows = fetch_workflow_runs(args.repo, args.ref, budget)
             current = latest_workflows(workflows, set(args.exclude_workflows))
-            runs = active_runs(checks, workflows)
+            runs = [
+                r for r in active_runs(checks, workflows) if r["name"] not in args.ignore_checks
+            ]
         except FetchError as exc:
             reason = str(exc)
             print(f"poll failed: {reason}", flush=True)
@@ -482,7 +490,8 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
         waiting.extend(r["name"] for r in current if r.get("status") != "completed")
         names = {check_key(r) for r in runs}
         if not waiting and names == settled:
-            return runs, ", ".join(workflow_problems(current))
+            state, message = decision_for_args(args, checks, workflows)
+            return runs, "" if state == "success" else message
         if waiting:
             print(f"waiting on {len(waiting)}: {', '.join(waiting)}", flush=True)
         else:
@@ -533,12 +542,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for run in sorted(runs, key=lambda r: r["name"]):
         print(f"{run['name']}: {run['conclusion']}")
-    problems = evaluate(runs, args.self_name, set(args.allow_skip))
     if reason:
-        problems.append(reason)
-    for problem in problems:
-        print(f"::error::{problem}", file=sys.stderr)
-    return 1 if problems else 0
+        print(f"::error::{reason}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
