@@ -222,6 +222,28 @@ def test_unrelated_failure_cannot_hide_behind_aggregator_name(name, suite):
     assert state == "failure" and name in desc
 
 
+@pytest.mark.parametrize("old", ["failure", "cancelled", None])
+def test_ignored_success_settles_its_own_retry_without_verifying_the_commit(old):
+    previous = _check("required-checks", old, run_id=1)
+    if old is None:
+        previous["status"] = "in_progress"
+    retry = _check("required-checks", run_id=2)
+    previous["app"] = retry["app"] = {"id": 123}
+    for pair in ([previous, retry], [retry, previous]):
+        assert gate.active_runs(pair, [], EXCLUDED, IGNORED) == []
+        assert (
+            gate.decide(pair, [], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED)[0]
+            == "failure"
+        )
+        checks = [*pair, _check("verified")]
+        assert (
+            gate.decide(checks, [], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED)[0]
+            == "success"
+        )
+        different = dict(retry, app={"id": 456})
+        assert gate.active_runs([previous, different], [], EXCLUDED, IGNORED) == [previous]
+
+
 def test_decide_ignored_check_names_and_self_are_excluded():
     checks = [
         _check("Evaluate required checks", None, status="in_progress", run_id=1, check_suite=51),

@@ -306,14 +306,8 @@ def active_runs(
     # A name alone cannot excuse a failure or pending run. Without suite evidence,
     # an ignored success still cannot count as independent verification.
     excluded_suites = stale_suites | own
-    return latest(
-        [
-            r
-            for r in check_runs
-            if r.get("check_suite") not in excluded_suites
-            and not (r["name"] in ignored and r.get("conclusion") == "success")
-        ]
-    )
+    current = latest([r for r in check_runs if r.get("check_suite") not in excluded_suites])
+    return [r for r in current if r["name"] not in ignored or r.get("conclusion") != "success"]
 
 
 def workflow_problems(workflows: list[dict]) -> list[str]:
