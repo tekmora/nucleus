@@ -25,6 +25,9 @@ Usage: required_checks_gate.py --repo <owner/name> --ref <sha> --self <check nam
                                [--now <iso8601>] [--post-status] [--target-url <url>]
                                [--only-if-pending]
 
+When polling from Actions on the same commit, pass ``--exclude-workflow`` with the caller's
+workflow path. A check name alone cannot identify the workflow running this command.
+
 With ``--once``, the script inspects the commit's workflow runs and check runs without waiting
 on a runner, decides ``(state, description)`` in ``{"pending", "success", "failure"}``, and with
 ``--post-status`` posts a commit status under ``--self``. It exits 0 whenever the status was
@@ -35,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -470,6 +474,18 @@ def run_once(args: argparse.Namespace) -> int:
     return 0
 
 
+def polling_caller(repo: str, current: list[dict]) -> str:
+    """Identify a workflow that would wait for its own polling step to finish."""
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    if not run_id or os.environ.get("GITHUB_REPOSITORY", "").casefold() != repo.casefold():
+        return ""
+    for run in current:
+        if str(run.get("id")) == run_id and run.get("status") != "completed":
+            path = run.get("path")
+            return f"polling its own run {run_id} requires --exclude-workflow {path or '<workflow path>'}"
+    return ""
+
+
 def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
     """Poll until two consecutive polls see the same check names and none pending.
 
@@ -491,6 +507,8 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
                 return None, "no time left to verify active suites"
             workflows = fetch_workflow_runs(args.repo, args.ref, budget)
             current = latest_workflows(workflows, set(args.exclude_workflows))
+            if problem := polling_caller(args.repo, current):
+                return [], problem
             runs = active_runs(
                 checks,
                 workflows,
@@ -541,7 +559,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fetch-timeout", type=int, default=60)
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--bound", type=int, default=19800)
-    parser.add_argument("--exclude-workflow", dest="exclude_workflows", action="append", default=[])
+    parser.add_argument(
+        "--exclude-workflow",
+        dest="exclude_workflows",
+        action="append",
+        default=[],
+        help="Workflow path to omit. Required when polling from that workflow on the target commit.",
+    )
     parser.add_argument("--ignore-check", dest="ignore_checks", action="append", default=[])
     parser.add_argument("--now", default=None)
     parser.add_argument("--post-status", action="store_true")

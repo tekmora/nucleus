@@ -203,6 +203,12 @@ requires at least one successful check besides itself. Skips and quota notices a
 superseded-suite, downstream-skip, quota-lookalike and `gh api --jq` projection cases, plus
 end-to-end `--once --post-status` invocations against a stubbed `gh`.
 
+When moving an Actions job from name-based polling, add
+`--exclude-workflow .github/workflows/<caller>.yml` with its exact workflow path if it polls
+its own commit. The `--self` option names the status context. It cannot identify a workflow.
+The script reports a missing exclusion immediately when the repository and active run ID
+match the caller. Local invocations need no caller exclusion.
+
 `scripts/required_checks_gate.py` also retains its standalone polling wait mode for CLI callers,
 where two forge behaviours are handled and tested in `tests/test_gates_refuse_skipped.py`. A job
 that `needs` another one registers its check run only when queued, so wait mode passes only after

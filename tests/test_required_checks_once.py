@@ -1306,6 +1306,39 @@ def test_poll_refuses_replacement_with_no_checks(monkeypatch, conclusion, capsys
     assert f"build-matrix: {conclusion}" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("exclude", [None, "other.yml", AGGREGATOR_PATH])
+def test_poll_requires_own_workflow_exclusion_when_running_on_target(monkeypatch, capsys, exclude):
+    workflow = _wf(
+        "required-aggregator", AGGREGATOR_PATH, status="in_progress", run_id=59, check_suite_id=51
+    )
+    runs = [_check("required-checks", None, status="in_progress", check_suite=51), _check("lint")]
+    monkeypatch.setenv("GITHUB_RUN_ID", "59")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [workflow])
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = [
+        "--repo",
+        "o/r",
+        "--ref",
+        "head",
+        "--self",
+        "required-checks",
+        "--interval",
+        "0",
+        "--timeout",
+        "1",
+    ]
+    if exclude:
+        args.extend(["--exclude-workflow", exclude])
+    rc = gate.main(args)
+    output = capsys.readouterr()
+    if exclude == AGGREGATOR_PATH:
+        assert rc == 0
+    else:
+        assert rc == 1 and f"--exclude-workflow {AGGREGATOR_PATH}" in output.err
+        assert "waiting on" not in output.out and "deadline" not in output.err
+
+
 def test_poll_ignored_success_cannot_verify_quota_only_result(monkeypatch, capsys):
     runs = [_check("aggregator"), _sourcery_quota_check()]
     monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [])
