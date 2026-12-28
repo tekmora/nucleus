@@ -113,7 +113,7 @@ skipped scan fails the gate. `Detect Security Scan Paths` and `Gitleaks History 
 every event and must succeed.
 
 The weekly `lint-expiry.yml` workflow reports exceptions due
-in the next seven days and fails on expired entries. It runs independently of downstream kernel
+in the next seven days before testing expiry. An expired entry still fails the job. It runs independently of downstream kernel
 verification, so the kernel reports remain available even when a lint exception has expired.
 
 `required-checks` is a commit status posted by the `evaluate` job (`Evaluate required checks`,
@@ -143,6 +143,15 @@ the script attempts to post `pending` (`evaluation failed: ...`) and exits 1. On
 sweep, `--only-if-pending` evaluates each head again and skips a duplicate post only when the
 newest `required-checks` status matches the new terminal result. A later review failure replaces
 an earlier success, and a passing rerun can clear a failure.
+
+When rolling back a quota exception, keep the sweep logic and remove only the relevant
+matcher. Record the open pull requests and their head SHAs. A full revert can restore an
+older sweep that skips settled results. For every affected head, rerun a completed CI
+workflow listed under `workflow_run` and confirm that the default branch's aggregator
+evaluates that SHA after the rollback. Check the newest `required-checks` status and its
+target run before merging. A quota-only result must now fail. Record verified SHAs, resume
+with any missing ones after interruptions, and repeat the check for heads that changed.
+Never run a pull request's own evaluator with permission to post statuses.
 
 In `--once` mode, `decide()` inspects both workflow runs and check runs for the commit SHA.
 Workflow runs of `required-aggregator.yml` are excluded (`--exclude-workflow`), and for each
