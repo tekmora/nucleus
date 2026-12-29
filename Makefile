@@ -26,6 +26,7 @@ PRAETOR_SRC ?=
 
 # A check whose tool is missing fails and names it; it never passes by skipping.
 require-tool = command -v $(1) >/dev/null 2>&1 || { echo "==> ERROR: $(1) is not installed (pip install --require-hashes -r requirements-test.txt)." >&2; exit 1; }
+require-host-tool = command -v $(1) >/dev/null 2>&1 || { echo "==> ERROR: $(1) is not installed." >&2; exit 1; }
 
 .PHONY: help init fmt fmt-check lint lint-workflows lint-manifest lint-spelling lint-pins test test-coverage test-boot boot-smoke docs-serve docs-build audit build-kernel merge-config fetch-source resolve-config package-deb package-uki verify-reproducibility docker-builder clean context ruleset governance-check fuzz
 
@@ -43,7 +44,7 @@ fmt: ## Format shell scripts and Python files (shfmt and ruff from requirements-
 	@$(call require-tool,shfmt)
 	@$(call require-tool,ruff)
 	@shfmt -w -i 2 -bn -ci scripts/*.sh
-	@ruff format tests/ .agents/hooks-scripts/ scripts/
+	@ruff format tests/ .agents/hooks-scripts/ scripts/ .config/
 	@echo "==> Formatting complete."
 
 fmt-check: ## Verify formatting and Python lint without modifying files (shfmt, ruff format, ruff check)
@@ -51,32 +52,37 @@ fmt-check: ## Verify formatting and Python lint without modifying files (shfmt, 
 	@$(call require-tool,shfmt)
 	@$(call require-tool,ruff)
 	@shfmt -d -i 2 -bn -ci scripts/*.sh
-	@ruff format --check tests/ .agents/hooks-scripts/ scripts/
-	@ruff check tests/ .agents/hooks-scripts/ scripts/
+	@ruff format --check tests/ .agents/hooks-scripts/ scripts/ .config/
+	@ruff check tests/ .agents/hooks-scripts/ scripts/ .config/
 	@echo "==> Format check passed."
 
 lint: lint-manifest lint-workflows lint-spelling fmt-check ## Run ShellCheck, Yamllint, Actionlint, codespell, format checks and manifest validation
 	@echo "==> Running ShellCheck on scripts..."
+	@$(call require-host-tool,shellcheck)
 	@shellcheck -s bash scripts/*.sh
-	@if command -v yamllint >/dev/null 2>&1; then \
-		echo "==> Running Yamllint..."; \
-		yamllint -c .yamllint.yml .github/; \
-	else \
-		echo "==> SKIP: yamllint not installed; YAML lint did not run."; \
-	fi
+	@$(call require-host-tool,yamllint)
+	@echo "==> Running Yamllint..."
+	@yamllint -c .yamllint.yml .github/
 	@echo "==> All lint checks passed successfully."
 
 lint-workflows: ## Run actionlint on GitHub Actions workflows
 	@echo "==> Validating GitHub Actions workflows with actionlint..."
-	@if [ -d .github/workflows ] && [ "$$(find .github/workflows -maxdepth 1 \( -name '*.yml' -o -name '*.yaml' \) | wc -l)" -gt 0 ]; then \
-		if command -v actionlint >/dev/null 2>&1; then \
-			actionlint .github/workflows/*.yml; \
-		elif [ -x "$$HOME/go/bin/actionlint" ]; then \
-			"$$HOME/go/bin/actionlint" .github/workflows/*.yml; \
-		else \
-			echo "==> SKIP: actionlint not installed; workflow lint did not run."; \
-		fi \
-	fi
+	@set -euo pipefail; \
+	if command -v actionlint >/dev/null 2>&1; then \
+		actionlint_bin="$$(command -v actionlint)"; \
+	elif [ -x "$$HOME/go/bin/actionlint" ]; then \
+		actionlint_bin="$$HOME/go/bin/actionlint"; \
+	else \
+		echo "==> ERROR: actionlint is not installed." >&2; \
+		exit 1; \
+	fi; \
+	shopt -s nullglob; \
+	workflows=(.github/workflows/*.yml .github/workflows/*.yaml); \
+	if [ "$${#workflows[@]}" -eq 0 ]; then \
+		echo "==> ERROR: no workflows under .github/workflows." >&2; \
+		exit 1; \
+	fi; \
+	"$$actionlint_bin" "$${workflows[@]}"
 	@echo "==> Workflow linting complete."
 
 lint-manifest: ## Validate versions.json against versions.schema.json

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -201,14 +203,62 @@ def test_decide_excluded_workflow_path_and_superseded_workflow_run_ignored():
     assert desc == "1 check runs passed"
 
 
+@pytest.mark.parametrize(
+    "name", ["List required check targets", "Evaluate required checks", "required-checks"]
+)
+@pytest.mark.parametrize("suite", [None, 42])
+def test_unrelated_failure_cannot_hide_behind_aggregator_name(name, suite):
+    aggregator = _wf("required-aggregator", AGGREGATOR_PATH, check_suite_id=51)
+    checks = [
+        _check("lint"),
+        _check(name, "failure", run_id=2, check_suite=suite),
+        _check(name, "success", run_id=3, check_suite=51),
+    ]
+    for check in checks:
+        check["app"] = {"id": 15368}
+    state, desc = gate.decide(
+        checks, [aggregator], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED | {name}
+    )
+    assert state == "failure" and name in desc
+
+
+@pytest.mark.parametrize("old", ["failure", "cancelled", None])
+def test_ignored_success_settles_its_own_retry_without_verifying_the_commit(old):
+    previous = _check("required-checks", old, run_id=1)
+    if old is None:
+        previous["status"] = "in_progress"
+    retry = _check("required-checks", run_id=2)
+    previous["app"] = retry["app"] = {"id": 123}
+    for pair in ([previous, retry], [retry, previous]):
+        assert gate.active_runs(pair, [], EXCLUDED, IGNORED) == []
+        assert (
+            gate.decide(pair, [], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED)[0]
+            == "failure"
+        )
+        checks = [*pair, _check("verified")]
+        assert (
+            gate.decide(checks, [], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED)[0]
+            == "success"
+        )
+        different = dict(retry, app={"id": 456})
+        assert gate.active_runs([previous, different], [], EXCLUDED, IGNORED) == [previous]
+
+
 def test_decide_ignored_check_names_and_self_are_excluded():
     checks = [
-        _check("Evaluate required checks", None, status="in_progress", run_id=1),
-        _check("required-checks", "failure", status="completed", run_id=2),
+        _check("Evaluate required checks", None, status="in_progress", run_id=1, check_suite=51),
+        _check("required-checks", "failure", status="completed", run_id=2, check_suite=51),
         _check("REUSE lint", "success", status="completed", run_id=3),
     ]
     state, desc = gate.decide(
-        checks, [_wf()], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED
+        checks,
+        [_wf("required-aggregator", AGGREGATOR_PATH, check_suite_id=51)],
+        "required-checks",
+        ALLOW_SKIP,
+        EXCLUDED,
+        BOUND,
+        NOW,
+        IGNORED,
     )
     assert state == "success"
     assert desc == "1 check runs passed"
@@ -216,11 +266,18 @@ def test_decide_ignored_check_names_and_self_are_excluded():
 
 def test_decide_no_other_check_run_is_failure():
     checks = [
-        _check("Evaluate required checks", None, status="in_progress", run_id=1),
-        _check("required-checks", None, status="in_progress", run_id=2),
+        _check("Evaluate required checks", None, status="in_progress", run_id=1, check_suite=51),
+        _check("required-checks", None, status="in_progress", run_id=2, check_suite=51),
     ]
     state, desc = gate.decide(
-        checks, [_wf()], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED
+        checks,
+        [_wf("required-aggregator", AGGREGATOR_PATH, check_suite_id=51)],
+        "required-checks",
+        ALLOW_SKIP,
+        EXCLUDED,
+        BOUND,
+        NOW,
+        IGNORED,
     )
     assert state == "failure"
     assert "no check run besides 'required-checks'" in desc
@@ -262,6 +319,8 @@ def _write_gh_stub(
         "    sys.stderr.write('simulated API outage\\n')\n"
         "    sys.exit(1)\n"
         "if '-X POST' in args:\n"
+        "    if (root / 'fail-post').exists() and 'state=pending' not in args:\n"
+        "        sys.exit(1)\n"
         "    print('{}')\n"
         "elif 'actions/runs' in args:\n"
         '    sys.stdout.write((root / "wf.jsonl").read_text(encoding="utf-8"))\n'
@@ -346,6 +405,16 @@ def test_once_post_status_posts_expected_state_and_exits_zero(
     desc_arg = next(arg for arg in post if arg.startswith("description="))
     desc_val = desc_arg.split("=", 1)[1]
     assert len(desc_val) <= 140
+
+
+def test_failed_status_update_attempts_pending_and_exits_one(tmp_path: Path):
+    (tmp_path / "fail-post").touch()
+    res, calls = _run_once_with_stub(
+        tmp_path, wf_lines=json.dumps(_wf()), check_lines=json.dumps(_check("compile", "failure"))
+    )
+    assert res.returncode == 1
+    posts = [c for c in calls if "POST" in c]
+    assert len(posts) == 2 and "state=failure" in posts[0] and "state=pending" in posts[1]
 
 
 def test_once_fetch_error_posts_pending_and_exits_one(tmp_path: Path):
@@ -540,3 +609,778 @@ def test_decide_negative_planted_failing_check_without_check_suite_fails():
     )
     assert state == "failure"
     assert "Legacy Failing Check: failure" in desc
+
+
+def _workflow_allow_skip() -> frozenset[str]:
+    text = (REPO_ROOT / AGGREGATOR_PATH).read_text(encoding="utf-8")
+    return frozenset(re.findall(r'--allow-skip "([^"]+)"', text))
+
+
+def test_workflow_allow_skip_matches_declared_set():
+    """Workflow allow-skip flags match ALLOW_SKIP and include no external app check names."""
+    workflow_allowed = _workflow_allow_skip()
+    assert workflow_allowed == ALLOW_SKIP
+    assert "Sourcery review" not in workflow_allowed
+    assert "CodeRabbit" not in workflow_allowed
+
+
+def _sourcery_quota_check(**overrides: object) -> dict:
+    item: dict[str, object] = {
+        "id": 701,
+        "name": "Sourcery review",
+        "status": "completed",
+        "conclusion": "skipped",
+        "completed_at": "2026-12-27T21:00:00Z",
+        "check_suite": 901,
+        "app": {"id": 48477, "slug": "sourcery-ai"},
+        "output": {
+            "title": "⏭️ Skipped",
+            "summary": (
+                "## Sourcery review\n\n"
+                "You've used all 10,000 of your free open source reviewed lines for this month.\n"
+                "Please upgrade your plan or wait until next month."
+            ),
+        },
+    }
+    item.update(overrides)
+    return item
+
+
+def _coderabbit_rate_limit_check(**overrides: object) -> dict:
+    item: dict[str, object] = {
+        "id": 702,
+        "name": "CodeRabbit",
+        "status": "completed",
+        "conclusion": "neutral",
+        "completed_at": "2026-12-27T21:01:00Z",
+        "check_suite": 902,
+        "app": {"id": 347564, "slug": "coderabbitai"},
+        "output": {
+            "title": "Review rate limited",
+            "summary": (
+                "Result: Rate limited - Review rate limited\n\n"
+                "Review rate limit exceeded for this repository."
+            ),
+        },
+    }
+    item.update(overrides)
+    return item
+
+
+def test_verified_sourcery_quota_and_coderabbit_rate_limit_pass():
+    """Positive identification passes completed Sourcery quota skip and CodeRabbit rate limit."""
+    sourcery = _sourcery_quota_check()
+    coderabbit = _coderabbit_rate_limit_check()
+    coderabbit_crlf = _coderabbit_rate_limit_check(
+        id=703,
+        output={
+            "title": "Review rate limited",
+            "summary": "Result: Rate limited - Review rate limited\r\nDetails after CRLF.",
+        },
+    )
+    coderabbit_single = _coderabbit_rate_limit_check(
+        id=704,
+        output={
+            "title": "Review rate limited",
+            "summary": "Result: Rate limited - Review rate limited",
+        },
+    )
+    for item in (sourcery, coderabbit, coderabbit_crlf, coderabbit_single):
+        assert gate.is_quota_limited(item) is True
+
+    checks = [_check("REUSE lint", "success", run_id=1), sourcery, coderabbit]
+    assert gate.evaluate(checks, "required-checks", _workflow_allow_skip()) == []
+    state, desc = gate.decide(
+        checks, [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
+    )
+    assert state == "success"
+    assert desc == "3 check runs passed"
+
+
+def test_normal_successful_sourcery_and_coderabbit_checks_still_pass():
+    """Completed Sourcery and CodeRabbit runs concluding success pass normally."""
+    checks = [
+        _check("REUSE lint", "success", run_id=1),
+        _sourcery_quota_check(
+            conclusion="success",
+            output={"title": "Reviewed", "summary": "No issues found."},
+        ),
+        _coderabbit_rate_limit_check(
+            conclusion="success",
+            output={"title": "Review completed", "summary": "All clean."},
+        ),
+    ]
+    state, desc = gate.decide(
+        checks, [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
+    )
+    assert state == "success"
+    assert desc == "3 check runs passed"
+
+
+PLANTED_BAD_QUOTA_CHECKS = [
+    pytest.param(_check("Sourcery review", "skipped", run_id=10), id="sourcery-name-only"),
+    pytest.param(_check("CodeRabbit", "neutral", run_id=11), id="coderabbit-name-only"),
+    pytest.param(_sourcery_quota_check(app=None), id="sourcery-app-none"),
+    pytest.param(_sourcery_quota_check(app={}), id="sourcery-app-empty"),
+    pytest.param(
+        _sourcery_quota_check(app={"id": None, "slug": "sourcery-ai"}),
+        id="sourcery-app-id-none",
+    ),
+    pytest.param(
+        _sourcery_quota_check(app={"id": "48477", "slug": "sourcery-ai"}),
+        id="sourcery-app-id-str",
+    ),
+    pytest.param(
+        _sourcery_quota_check(app={"id": 48477.0, "slug": "sourcery-ai"}),
+        id="sourcery-app-id-float",
+    ),
+    pytest.param(
+        _sourcery_quota_check(app={"id": 15368, "slug": "github-actions"}),
+        id="sourcery-github-actions-app",
+    ),
+    pytest.param(
+        _sourcery_quota_check(app={"id": 347564, "slug": "sourcery-ai"}),
+        id="sourcery-wrong-app-id",
+    ),
+    pytest.param(
+        _sourcery_quota_check(app={"id": 48477, "slug": "sourcery"}),
+        id="sourcery-wrong-slug",
+    ),
+    pytest.param(
+        _sourcery_quota_check(app={"id": 48477, "slug": "coderabbitai"}),
+        id="sourcery-swapped-slug",
+    ),
+    pytest.param(_sourcery_quota_check(name="Sourcery"), id="sourcery-wrong-name"),
+    pytest.param(_sourcery_quota_check(name="sourcery review"), id="sourcery-wrong-case"),
+    pytest.param(_sourcery_quota_check(output=None), id="sourcery-output-none"),
+    pytest.param(_sourcery_quota_check(output={}), id="sourcery-output-empty"),
+    pytest.param(
+        _sourcery_quota_check(
+            output={"title": "Skipped", "summary": gate.SOURCERY_QUOTA_SUMMARY},
+        ),
+        id="sourcery-title-without-emoji",
+    ),
+    pytest.param(
+        _sourcery_quota_check(
+            output={"title": "⏭ Skipped", "summary": gate.SOURCERY_QUOTA_SUMMARY},
+        ),
+        id="sourcery-title-without-fe0f",
+    ),
+    pytest.param(
+        _sourcery_quota_check(
+            output={"title": "⏭️ Skipped ", "summary": gate.SOURCERY_QUOTA_SUMMARY},
+        ),
+        id="sourcery-title-trailing-space",
+    ),
+    pytest.param(
+        _sourcery_quota_check(
+            output={"title": "Review rate limited", "summary": gate.SOURCERY_QUOTA_SUMMARY},
+        ),
+        id="sourcery-swapped-title",
+    ),
+    pytest.param(
+        _sourcery_quota_check(output={"title": "⏭️ Skipped", "summary": None}),
+        id="sourcery-summary-none",
+    ),
+    pytest.param(
+        _sourcery_quota_check(output={"title": "⏭️ Skipped", "summary": ""}),
+        id="sourcery-summary-empty",
+    ),
+    pytest.param(
+        _sourcery_quota_check(
+            output={
+                "title": "⏭️ Skipped",
+                "summary": (
+                    "You've used all 5,000 of your free open source reviewed lines for this month."
+                ),
+            },
+        ),
+        id="sourcery-quota-lookalike-count",
+    ),
+    pytest.param(
+        _sourcery_quota_check(
+            output={
+                "title": "⏭️ Skipped",
+                "summary": "You've used all 10,000 of your free open source reviewed lines",
+            },
+        ),
+        id="sourcery-quota-lookalike-truncated",
+    ),
+    pytest.param(
+        _sourcery_quota_check(
+            output={"title": "⏭️ Skipped", "summary": "Skipped due to branch configuration."},
+        ),
+        id="sourcery-non-quota-skip",
+    ),
+    pytest.param(_coderabbit_rate_limit_check(app=None), id="coderabbit-app-none"),
+    pytest.param(_coderabbit_rate_limit_check(app={}), id="coderabbit-app-empty"),
+    pytest.param(
+        _coderabbit_rate_limit_check(app={"id": None, "slug": "coderabbitai"}),
+        id="coderabbit-app-id-none",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(app={"id": "347564", "slug": "coderabbitai"}),
+        id="coderabbit-app-id-str",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(app={"id": 15368, "slug": "github-actions"}),
+        id="coderabbit-github-actions-app",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(app={"id": 48477, "slug": "coderabbitai"}),
+        id="coderabbit-wrong-app-id",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(app={"id": 347564, "slug": "coderabbit"}),
+        id="coderabbit-wrong-slug",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(name="CodeRabbit review"),
+        id="coderabbit-wrong-name",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(name="coderabbit"),
+        id="coderabbit-wrong-case",
+    ),
+    pytest.param(_coderabbit_rate_limit_check(output=None), id="coderabbit-output-none"),
+    pytest.param(_coderabbit_rate_limit_check(output={}), id="coderabbit-output-empty"),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={
+                "title": "Rate limited",
+                "summary": gate.CODERABBIT_RATE_LIMIT_FIRST_LINE,
+            },
+        ),
+        id="coderabbit-wrong-title",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={
+                "title": "review rate limited",
+                "summary": gate.CODERABBIT_RATE_LIMIT_FIRST_LINE,
+            },
+        ),
+        id="coderabbit-title-wrong-case",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={
+                "title": "Review rate limited ",
+                "summary": gate.CODERABBIT_RATE_LIMIT_FIRST_LINE,
+            },
+        ),
+        id="coderabbit-title-trailing-space",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={"title": "Review rate limited", "summary": None},
+        ),
+        id="coderabbit-summary-none",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={"title": "Review rate limited", "summary": ""},
+        ),
+        id="coderabbit-summary-empty",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={
+                "title": "Review rate limited",
+                "summary": f"\n{gate.CODERABBIT_RATE_LIMIT_FIRST_LINE}",
+            },
+        ),
+        id="coderabbit-summary-second-line-after-blank",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={
+                "title": "Review rate limited",
+                "summary": f"Overview\n{gate.CODERABBIT_RATE_LIMIT_FIRST_LINE}",
+            },
+        ),
+        id="coderabbit-summary-second-line",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={
+                "title": "Review rate limited",
+                "summary": f"{gate.CODERABBIT_RATE_LIMIT_FIRST_LINE} (retry later)",
+            },
+        ),
+        id="coderabbit-summary-first-line-extra-suffix",
+    ),
+    pytest.param(
+        _coderabbit_rate_limit_check(
+            output={
+                "title": "Review rate limited",
+                "summary": "Result: Rate limited",
+            },
+        ),
+        id="coderabbit-summary-lookalike-short",
+    ),
+]
+
+
+@pytest.mark.parametrize("bad_check", PLANTED_BAD_QUOTA_CHECKS)
+def test_planted_quota_lookalikes_and_invalid_fields_stay_red(bad_check: dict):
+    """Every missing field, wrong app, wrong title or quota lookalike must fail closed."""
+    assert gate.is_quota_limited(bad_check) is False
+    expected = f"{bad_check['name']}: {bad_check['conclusion']}"
+    checks = [_check("REUSE lint", "success", run_id=1), bad_check]
+    assert gate.evaluate(checks, "required-checks", _workflow_allow_skip()) == [expected]
+    state, desc = gate.decide(
+        checks, [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
+    )
+    assert state == "failure"
+    assert desc == expected
+
+
+@pytest.mark.parametrize(
+    "conclusion",
+    ["failure", "cancelled", "timed_out", "neutral", "action_required", "stale", None],
+)
+def test_sourcery_with_non_skipped_conclusion_stays_red_even_with_quota_output(conclusion):
+    """Sourcery runs with any non-skipped conclusion fail even when quota metadata is present."""
+    bad = _sourcery_quota_check(conclusion=conclusion)
+    assert gate.is_quota_limited(bad) is False
+    runs = [bad, _check("REUSE lint", run_id=2)]
+    result = gate.evaluate(runs, "required-checks", _workflow_allow_skip())
+    assert result == [f"Sourcery review: {conclusion}"]
+
+
+@pytest.mark.parametrize(
+    "conclusion",
+    ["failure", "cancelled", "timed_out", "skipped", "action_required", "stale", None],
+)
+def test_coderabbit_with_non_neutral_conclusion_stays_red_even_with_rate_limit_output(conclusion):
+    """CodeRabbit runs with any non-neutral conclusion fail even when rate-limit text is present."""
+    bad = _coderabbit_rate_limit_check(conclusion=conclusion)
+    assert gate.is_quota_limited(bad) is False
+    runs = [bad, _check("REUSE lint", run_id=2)]
+    result = gate.evaluate(runs, "required-checks", _workflow_allow_skip())
+    assert result == [f"CodeRabbit: {conclusion}"]
+
+
+@pytest.mark.parametrize("status", ["in_progress", "queued", "pending", "waiting", None, ""])
+def test_non_completed_quota_runs_never_match(status):
+    """Quota identification matches completed runs only; stale or pending statuses never pass."""
+    for builder in (_sourcery_quota_check, _coderabbit_rate_limit_check):
+        stale = builder(status=status)
+        assert gate.is_quota_limited(stale) is False
+        expected = [f"{stale['name']}: {stale['conclusion']}"]
+        checks = [_check("REUSE lint", "success", run_id=1), stale]
+        assert gate.evaluate(checks, "required-checks", _workflow_allow_skip()) == expected
+        state_stale, _ = gate.decide(
+            checks, [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
+        )
+        assert state_stale == "failure"
+
+        uncompleted = builder(status=status, completed_at=None)
+        pending_checks = [_check("REUSE lint", "success", run_id=1), uncompleted]
+        state_pending, _ = gate.decide(
+            pending_checks,
+            [_wf()],
+            "required-checks",
+            set(ALLOW_SKIP),
+            EXCLUDED,
+            BOUND,
+            NOW,
+            IGNORED,
+        )
+        assert state_pending == "pending"
+
+
+RAW_CHECK_RUNS_API_PAGE = {
+    "total_count": 3,
+    "check_runs": [
+        {
+            "id": 101,
+            "node_id": "CR_kwDO1",
+            "name": "REUSE lint",
+            "status": "completed",
+            "conclusion": "success",
+            "completed_at": "2026-12-27T21:00:00Z",
+            "check_suite": {"id": 600},
+            "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"},
+            "output": {"title": None, "summary": None, "text": None},
+        },
+        {
+            "id": 102,
+            "node_id": "CR_kwDO2",
+            "name": "Sourcery review",
+            "status": "completed",
+            "conclusion": "skipped",
+            "completed_at": "2026-12-27T21:01:00Z",
+            "check_suite": {"id": 901},
+            "app": {"id": 48477, "slug": "sourcery-ai", "name": "Sourcery"},
+            "output": {
+                "title": "⏭️ Skipped",
+                "summary": (
+                    "## Quota reached\n\n"
+                    "You've used all 10,000 of your free open source reviewed lines "
+                    "for this month.\n"
+                    "See billing settings."
+                ),
+                "text": "extra unprojected field",
+            },
+        },
+        {
+            "id": 103,
+            "node_id": "CR_kwDO3",
+            "name": "CodeRabbit",
+            "status": "completed",
+            "conclusion": "neutral",
+            "completed_at": "2026-12-27T21:02:00Z",
+            "check_suite": {"id": 902},
+            "app": {"id": 347564, "slug": "coderabbitai", "name": "CodeRabbit"},
+            "output": {
+                "title": "Review rate limited",
+                "summary": (
+                    "Result: Rate limited - Review rate limited\r\n\r\n"
+                    "Please wait before requesting another review."
+                ),
+                "text": "extra unprojected details",
+            },
+        },
+    ],
+}
+
+
+def _project_with_jq(page: dict, jq_expr: str) -> list[dict]:
+    jq_bin = shutil.which("jq")
+    assert jq_bin is not None, "jq is required to verify gh --jq projection"
+    proc = subprocess.run(
+        [jq_bin, "-c", jq_expr],
+        input=json.dumps(page),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    return [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+
+
+def test_gh_jq_projection_preserves_quota_fields_and_planted_omissions_fail():
+    """CHECK_RUNS_JQ projects app and output fields; dropping any projected subfield fails closed."""
+    allowed = _workflow_allow_skip()
+    projected = _project_with_jq(RAW_CHECK_RUNS_API_PAGE, gate.CHECK_RUNS_JQ)
+    assert gate.evaluate(projected, "required-checks", allowed) == []
+
+    expected = ["Sourcery review: skipped", "CodeRabbit: neutral"]
+    legacy_jq = (
+        ".check_runs[] | {id, name, status, conclusion, completed_at, check_suite: .check_suite.id}"
+    )
+    legacy_runs = _project_with_jq(RAW_CHECK_RUNS_API_PAGE, legacy_jq)
+    assert gate.evaluate(legacy_runs, "required-checks", allowed) == expected
+
+    partial_jqs = [
+        (
+            ".check_runs[] | {id, name, status, conclusion, completed_at, "
+            "check_suite: .check_suite.id, app: {slug: .app.slug}, "
+            "output: {title: .output.title, summary: .output.summary}}"
+        ),
+        (
+            ".check_runs[] | {id, name, status, conclusion, completed_at, "
+            "check_suite: .check_suite.id, app: {id: .app.id}, "
+            "output: {title: .output.title, summary: .output.summary}}"
+        ),
+        (
+            ".check_runs[] | {id, name, status, conclusion, completed_at, "
+            "check_suite: .check_suite.id, app: {id: .app.id, slug: .app.slug}, "
+            "output: {summary: .output.summary}}"
+        ),
+        (
+            ".check_runs[] | {id, name, status, conclusion, completed_at, "
+            "check_suite: .check_suite.id, app: {id: .app.id, slug: .app.slug}, "
+            "output: {title: .output.title}}"
+        ),
+    ]
+    for bad_jq in partial_jqs:
+        bad_runs = _project_with_jq(RAW_CHECK_RUNS_API_PAGE, bad_jq)
+        assert gate.evaluate(bad_runs, "required-checks", allowed) == expected
+
+
+def _write_raw_jq_gh_stub(tmp_path: Path) -> dict[str, str]:
+    jq_bin = shutil.which("jq")
+    assert jq_bin is not None, "jq is required to verify gh --jq projection"
+    wf_raw = {"workflow_runs": [_wf("ci", ".github/workflows/ci.yml", check_suite_id=600)]}
+    (tmp_path / "wf.json").write_text(json.dumps(wf_raw), encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "gh"
+    stub.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, pathlib, subprocess, sys\n"
+        f"root = pathlib.Path({str(tmp_path)!r})\n"
+        'with (root / "gh_calls.jsonl").open("a", encoding="utf-8") as fh:\n'
+        "    fh.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        "if '-X' in sys.argv and 'POST' in sys.argv:\n"
+        "    print('{}')\n"
+        "    sys.exit(0)\n"
+        "expr = sys.argv[sys.argv.index('--jq') + 1]\n"
+        "target = 'wf.json' if any('actions/runs' in a for a in sys.argv) else 'checks.json'\n"
+        f"subprocess.run([{jq_bin!r}, '-c', expr, str(root / target)], check=True, timeout=10)\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+
+
+def _invoke_once_against_raw_page(tmp_path: Path, env: dict[str, str], page: dict) -> list[str]:
+    (tmp_path / "checks.json").write_text(json.dumps(page), encoding="utf-8")
+    (tmp_path / "gh_calls.jsonl").write_text("", encoding="utf-8")
+    cmd = [
+        sys.executable,
+        str(GATE_SCRIPT),
+        "--once",
+        "--post-status",
+        "--repo",
+        "o/r",
+        "--ref",
+        "deadbeef",
+        "--self",
+        "required-checks",
+        "--bound",
+        str(BOUND),
+        "--now",
+        NOW_ISO,
+        "--exclude-workflow",
+        AGGREGATOR_PATH,
+        "--ignore-check",
+        "Evaluate required checks",
+        "--ignore-check",
+        "required-checks",
+        "--allow-skip",
+        "Semgrep SAST",
+        "--allow-skip",
+        "Trivy Filesystem CVE Scan",
+        "--allow-skip",
+        "verify-tool-release",
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False, timeout=30)
+    assert res.returncode == 0, res.stderr
+    calls = [
+        json.loads(line)
+        for line in (tmp_path / "gh_calls.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    posts = [c for c in calls if "POST" in c]
+    assert len(posts) == 1
+    return posts[0]
+
+
+def test_once_end_to_end_executes_gh_jq_projection_on_raw_api_payloads(tmp_path: Path):
+    """End-to-end --once executes the --jq passed to gh against raw GitHub API responses."""
+    env = _write_raw_jq_gh_stub(tmp_path)
+    ok_post = _invoke_once_against_raw_page(tmp_path, env, RAW_CHECK_RUNS_API_PAGE)
+    assert "state=success" in ok_post
+    assert "description=3 check runs passed" in ok_post
+
+    bad_page = json.loads(json.dumps(RAW_CHECK_RUNS_API_PAGE))
+    bad_page["check_runs"][2]["output"]["title"] = "Review skipped"
+    bad_post = _invoke_once_against_raw_page(tmp_path, env, bad_page)
+    assert "state=failure" in bad_post
+    assert "description=CodeRabbit: neutral" in bad_post
+
+
+def test_quota_notices_alone_cannot_verify_a_commit():
+    """Neither polling nor a scheduled sweep can count a quota notice as a real check."""
+    notices = [_sourcery_quota_check(), _coderabbit_rate_limit_check()]
+    for checks in (notices[:1], notices[1:], notices):
+        assert gate.evaluate(checks, "required-checks", _workflow_allow_skip())
+        state, _ = gate.decide(
+            checks, [], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
+        )
+        assert state != "success"
+
+
+def test_quota_and_allowed_skips_are_not_positive_verification():
+    checks = [_sourcery_quota_check(), _check("Semgrep SAST", "skipped", run_id=7)]
+    state, description = gate.decide(
+        checks, [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
+    )
+    assert state == "failure"
+    assert "nothing was verified" in description
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [("success", "failure", "failure"), ("failure", "success", "success")],
+)
+def test_sweep_replaces_stale_terminal_status(tmp_path, old, new, expected):
+    result, calls = _run_once_with_stub(
+        tmp_path,
+        wf_lines=json.dumps(_wf()) + "\n",
+        check_lines=json.dumps(_check("Sourcery review", new)) + "\n",
+        statuses_lines=json.dumps({"id": 8, "context": "required-checks", "state": old}) + "\n",
+        extra_args=["--only-if-pending"],
+    )
+    assert result.returncode == 0
+    [post] = [call for call in calls if "POST" in call]
+    assert f"state={expected}" in post
+
+
+@pytest.mark.parametrize("quota", [_coderabbit_rate_limit_check, _sourcery_quota_check])
+def test_review_quota_does_not_replace_another_apps_check(quota):
+    verification = _check("CI", "success", run_id=12)
+    limited = quota(id=11)
+    failed = quota(id=10, conclusion="failure", app={"id": 123, "slug": "another-app"})
+    for rows in ([limited, failed], [failed, limited]):
+        state, reason = gate.decide(
+            [verification, *rows], [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW
+        )
+        assert state == "failure"
+        assert failed["name"] in reason
+    replacement = dict(failed, id=13, conclusion="success")
+    assert gate.latest([failed, replacement]) == [replacement]
+    assert gate.latest([replacement, failed]) == [replacement]
+
+
+@pytest.mark.parametrize("quota", [_coderabbit_rate_limit_check, _sourcery_quota_check])
+def test_review_quota_cannot_clear_the_same_apps_failure(quota):
+    verification = _check("CI", "success", run_id=12)
+    limited = quota(id=11)
+    failed = quota(id=9, conclusion="failure")
+    repeated = quota(id=10)
+    passed = quota(id=13, conclusion="success")
+    for rows in ([limited, repeated, failed], [failed, repeated, limited]):
+        state, reason = gate.decide(
+            [verification, *rows], [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW
+        )
+        assert state == "failure"
+        assert failed["name"] in reason
+        assert gate.latest([passed, *rows]) == [passed]
+        assert gate.latest([*rows, passed]) == [passed]
+    assert gate.latest([failed, passed, quota(id=14)]) == [quota(id=14)]
+
+
+def test_fetch_requests_the_prior_results_for_each_app(monkeypatch):
+    def run(command, **kwargs):
+        assert "--paginate" in command
+        assert "repos/org/repo/commits/head/check-runs?filter=all&per_page=100" in command
+        return subprocess.CompletedProcess(command, 0, stdout="")
+
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    assert gate.fetch("org/repo", "head", 1) == []
+
+
+def test_fetch_preserves_active_failure_until_superseded_suites_are_removed(monkeypatch):
+    old = _wf(run_id=10, check_suite_id=100)
+    active = _wf(run_id=11, check_suite_id=101)
+    records = [
+        _check("tests", "failure", run_id=10, check_suite=101),
+        _check("tests", "success", run_id=11, check_suite=100),
+        _check("lint", "success", run_id=12, check_suite=101),
+    ]
+    for item in records:
+        item["app"] = {"id": 42}
+    page = "\n".join(map(json.dumps, records))
+    monkeypatch.setattr(gate, "_gh", lambda *_: page)
+    checks = gate.fetch("org/repo", "head", 1)
+    state, reason = gate.decide(
+        checks, [old, active], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED
+    )
+    assert state == "failure"
+    assert "tests: failure" in reason
+
+
+def test_sourcery_quota_sentence_must_be_the_reported_reason():
+    quota = gate.SOURCERY_QUOTA_SUMMARY
+    item = _sourcery_quota_check()
+    item["output"]["summary"] = f"Sorry @example, Sourcery didn't review this pull request. {quota}"
+    assert gate.is_quota_limited(item)
+    item["output"]["summary"] = f"Skipped due to configuration.\n\nExample message: {quota}"
+    assert not gate.is_quota_limited(item)
+
+
+def test_poll_filters_superseded_success_before_deduplication(monkeypatch):
+    workflows = [_wf(run_id=10, check_suite_id=100), _wf(run_id=11, check_suite_id=101)]
+    runs = [
+        _check("tests", "failure", run_id=10, check_suite=101),
+        _check("tests", "success", run_id=11, check_suite=100),
+        _check("lint", "success", run_id=12, check_suite=101),
+    ]
+    for item in runs:
+        item["app"] = {"id": 42}
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: workflows)
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main(args) == 1
+
+
+@pytest.mark.parametrize("app", [None, {}, {"id": "42"}, {"id": False}, {"id": 0}])
+def test_unidentified_success_cannot_replace_failure(app):
+    bad = _check("tests", "failure", run_id=10)
+    good = _check("tests", "success", run_id=11)
+    bad["app"] = good["app"] = app
+    assert gate.evaluate(gate.latest([bad, good]), "required-checks", set()) == ["tests: failure"]
+
+
+@pytest.mark.parametrize("conclusion", ["startup_failure", "cancelled", "failure"])
+def test_poll_refuses_replacement_with_no_checks(monkeypatch, conclusion, capsys):
+    workflows = [
+        _wf(run_id=10, check_suite_id=100),
+        _wf(run_id=11, check_suite_id=101, conclusion=conclusion),
+    ]
+    runs = [
+        _check("tests", "failure", run_id=10, check_suite=100),
+        _check("lint", "success", run_id=12, check_suite=102),
+    ]
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: workflows)
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main(args) == 1
+    assert f"build-matrix: {conclusion}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("exclude", [None, "other.yml", AGGREGATOR_PATH])
+def test_poll_requires_own_workflow_exclusion_when_running_on_target(monkeypatch, capsys, exclude):
+    workflow = _wf(
+        "required-aggregator", AGGREGATOR_PATH, status="in_progress", run_id=59, check_suite_id=51
+    )
+    runs = [_check("required-checks", None, status="in_progress", check_suite=51), _check("lint")]
+    monkeypatch.setenv("GITHUB_RUN_ID", "59")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [workflow])
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = [
+        "--repo",
+        "o/r",
+        "--ref",
+        "head",
+        "--self",
+        "required-checks",
+        "--interval",
+        "0",
+        "--timeout",
+        "1",
+    ]
+    if exclude:
+        args.extend(["--exclude-workflow", exclude])
+    rc = gate.main(args)
+    output = capsys.readouterr()
+    if exclude == AGGREGATOR_PATH:
+        assert rc == 0
+    else:
+        assert rc == 1 and f"--exclude-workflow {AGGREGATOR_PATH}" in output.err
+        assert "waiting on" not in output.out and "deadline" not in output.err
+
+
+def test_poll_ignored_success_cannot_verify_quota_only_result(monkeypatch, capsys):
+    runs = [_check("aggregator"), _sourcery_quota_check()]
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [])
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main([*args, "--ignore-check", "aggregator"]) == 1
+    assert "nothing was verified" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("event", "code"), [("schedule", 0), ("workflow_run", 0), ("push", 1)])
+def test_poll_uses_same_skip_eligibility_as_the_sweep(monkeypatch, event, code):
+    runs = [_check("lint"), _check("weekly", "skipped", run_id=12, check_suite=123)]
+    workflows = [_wf(event=event, check_suite_id=123)]
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: workflows)
+    monkeypatch.setattr(gate, "fetch", lambda *_: runs)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main(args) == code

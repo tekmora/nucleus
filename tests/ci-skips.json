@@ -1,0 +1,24 @@
+{
+  "skips": [
+    {
+      "test": "tests/test_lint_pins.py::test_red_fixture_fails_live",
+      "reason": "Live zizmor pin fixtures require GH_TOKEN and network access; step Verify Action Pins Upstream runs them with NUCLEUS_REQUIRE_PIN_FIXTURES=1.",
+      "job": "lint-and-test"
+    },
+    {
+      "test": "tests/test_lint_pins.py::test_green_fixture_passes_live",
+      "reason": "Live zizmor pin fixtures require GH_TOKEN and network access; step Verify Action Pins Upstream runs them with NUCLEUS_REQUIRE_PIN_FIXTURES=1.",
+      "job": "lint-and-test"
+    },
+    {
+      "test": "tests/test_package_uki.py::test_real_ukify_builds_a_uki_the_checker_accepts",
+      "reason": "Requires systemd-ukify and NUCLEUS_UKI_TEST_VMLINUZ; lint-and-test runs without ukify.",
+      "job": "uki-real-ukify"
+    },
+    {
+      "test": "tests/test_stage_release_uki.py::test_real_ukify_stage_release_uki",
+      "reason": "Requires systemd-ukify and NUCLEUS_UKI_TEST_VMLINUZ; lint-and-test runs without ukify.",
+      "job": "uki-real-ukify"
+    }
+  ]
+}

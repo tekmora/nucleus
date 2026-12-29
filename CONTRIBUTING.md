@@ -80,8 +80,15 @@ sequenceDiagram
 
    `make lint` includes `make fmt-check`: `shfmt` and `ruff format` must report no change and
    `ruff check` no finding (`make fmt` applies the formatting). Both tools come from the lock
-   file. `make audit` runs `scripts/audit-repository-health.sh`. Each of them fails, naming the
-   tool, when a tool it needs is missing. `make docs-build` runs `mkdocs build --strict`, which
+   file. `make lint` also runs `make lint-spelling` (`codespell`), `shellcheck`, `yamllint`, and
+   `make lint-workflows` (`actionlint` on `PATH` or at `$HOME/go/bin/actionlint`; `actionlint` is
+   a standalone Go binary, not a `pip` package). `make audit` runs `scripts/audit-repository-health.sh`.
+   Each of them fails, naming the tool on standard error, when a tool it needs is missing; no lint
+   target skips a missing linter. `make test` runs `pytest tests/ -v` (`tests/conftest.py`). When
+   `NUCLEUS_STRICT_SKIPS=1` is set, as `.github/workflows/ci.yml` sets on both the Python 3.12 and
+   Python 3.14 test steps, any skipped test (setup, call, or collection/module skip) fails the
+   session unless its exact test ID without parameters is declared in `tests/ci-skips.json` with a
+   reason and the `ci.yml` job that runs it. `make docs-build` runs `mkdocs build --strict`, which
    fails on a broken link or any other warning. `ci.yml` runs all four on every pull request.
    When you add or bump an action pin under `.github/workflows/`, also run `make lint-pins`.
    It asks GitHub whether each `# <tag>` comment points to the pinned commit, so it needs
