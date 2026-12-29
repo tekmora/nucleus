@@ -79,6 +79,12 @@ Governance recipes (pinned by `PRAETOR_REF` in `.github/workflows/ci.yml`; detai
 make context                                           # Recompile vendor context files from AGENTS.md
 make ruleset                                           # Re-render .github/rulesets/main.json locally
 make governance-check PRAETOR_SRC=<praetor-checkout>   # Run the CI praetor catalog & policy checks
+
+# Format and lint check (shfmt, ruff over scripts/, tests/, .agents/hooks-scripts/ and .config/),
+# then the test suite; a dated lint exception within three days of its expiry shows as an
+# ExpiryNotice in the pytest warnings summary, and an expired one fails (docs/community/contributing.md)
+make lint
+make test
 ```
 
 ---
