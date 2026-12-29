@@ -54,6 +54,10 @@ sequenceDiagram
    - Keep changes minimal, coherent, and isolated.
    - Do not reformat nearby files for aesthetic reasons alone.
 3. **Run local verification gates**:
+   Install `jq` before running the tests. The required-check tests use it to verify the
+   `gh api --jq` filters against recorded GitHub responses. On Debian or Ubuntu, run
+   `sudo apt-get install jq`. Confirm that `jq --version` works in your test shell.
+
    Install the test and documentation dependencies from the lock file, as CI does (Python 3.12):
 
    ```bash
