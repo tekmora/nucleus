@@ -9,6 +9,7 @@ requires the gate to refuse it.
 
 import os
 import shutil
+import site
 import stat
 import subprocess
 import sys
@@ -50,6 +51,8 @@ def _make(
     env = {**os.environ, "PATH": path or os.environ["PATH"]}
     if home is not None:
         env["HOME"] = str(home)
+        # Linters installed with `pip install --user` still find their packages.
+        env["PYTHONUSERBASE"] = site.getuserbase()
     return subprocess.run(
         [MAKE, "-s", "-C", str(tree), target], capture_output=True, text=True, env=env
     )
