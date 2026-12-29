@@ -408,11 +408,26 @@ def test_no_document_claims_an_apt_archive():
     assert apt_archive_claims(planted) == ["docs/packaging.md"]
 
 
+def test_published_uki_is_not_listed_as_missing():
+    """The release includes the UKI. Its Secure Boot signature is a separate limitation."""
+    guide = (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8")
+    (row,) = (line for line in guide.splitlines() if "-uki.efi` |" in line)
+    assert "no Secure Boot signature" in row
+    limitations = guide.split("## 5. Not Provided Today", 1)[1]
+    headings = re.findall(r"^- \*\*([^*]+)\*\*", limitations, re.MULTILINE)
+    assert "A Secure Boot signature" in headings
+    assert not any(
+        re.search(r"\b(?:UKI|Unified Kernel Image)\b", title, re.I) for title in headings
+    )
+
+
 def test_quickstart_prerequisites_and_signer_selection():
     """Both entry points give the supported interpreter before the first command."""
     for name in ("README.md", "docs/index.md"):
         text = (REPO_ROOT / name).read_text()
-        assert "Python 3.12 or newer" in text.split("git clone", 1)[0]
+        before_clone, command, _ = text.partition("git clone")
+        assert command and re.search(r"\bGit\b", before_clone)
+        assert "Python 3.12 or newer" in before_clone
     guide = (REPO_ROOT / "docs/index.md").read_text()
     assert guide.index("python3 -m venv") < guide.index("python -m pip install --require-hashes")
     security = (REPO_ROOT / "SECURITY.md").read_text()

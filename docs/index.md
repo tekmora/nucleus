@@ -25,7 +25,7 @@ Pick the path that matches your task:
 
 ## 2. First Result (Zero-Setup Dry Run)
 
-In a Linux checkout of [`tekmora/nucleus`](https://github.com/tekmora/nucleus) with Bash, Python 3.12 or newer and GNU Coreutils (including `nproc`), inspect the complete build, module-signing, and artifact-gate plan without root privileges, network fetches, or kernel compilation:
+In a Linux checkout of [`tekmora/nucleus`](https://github.com/tekmora/nucleus) with Bash, Git, Python 3.12 or newer and GNU Coreutils (including `nproc`), inspect the complete build, module-signing, and artifact-gate plan without root privileges, network fetches, or kernel compilation:
 
 ```bash
 git clone https://github.com/tekmora/nucleus.git

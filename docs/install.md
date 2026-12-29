@@ -85,6 +85,5 @@ Its maintainer script then runs the hooks the host keeps in `/etc/kernel/postins
 
 - **Other architectures**: a release is `x86_64` only. `build-matrix.yml` compiles and gates `arm64` and `riscv64` kernels, and no workflow publishes them.
 - **An APT archive**: the packages are release assets, so `apt` does not deliver an update.
-- **A Secure Boot signature**: no step signs the kernel image (`git grep -n -iE "sbsign|pesign" -- scripts .github/workflows` finds nothing).
-- **A Unified Kernel Image**: no release workflow publishes one ([Packaging](packaging.md), section 3).
+- **A Secure Boot signature**: the kernel and the [x86_64 Unified Kernel Image](packaging.md) are unsigned for Secure Boot. The release signature covers the checksums.
 - **A tested boot from the installed package**: the workflow boots the kernel image directly; the host's hooks and boot loader are not part of any test here.
