@@ -1,6 +1,7 @@
 """The local gates fail on what they check for, and on a missing tool.
 
-`make fmt-check` once ended in `|| true` and ran each formatter only when installed, and the
+`make fmt-check` once ended in `|| true` and ran each formatter only when installed, `make lint`
+and `make lint-workflows` printed `SKIP` when `yamllint` or `actionlint` was absent, and the
 repository audit ignored yamllint's exit status, skipped missing tools and repaired executable
 bits instead of reporting them. Each test plants one defect in a copy of the tracked tree and
 requires the gate to refuse it.
@@ -19,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BASH = shutil.which("bash")
 MAKE = shutil.which("make")
 
-BASICS = ("bash", "env", "make", "git", "python3", "find", "grep", "wc", "dirname", "sed")
+BASICS = ("bash", "env", "make", "git", "python3", "find", "grep", "wc", "dirname", "sed", "xargs")
 
 pytestmark = pytest.mark.skipif(BASH is None or MAKE is None, reason="needs bash and make")
 
@@ -43,8 +44,12 @@ def tree(tmp_path):
     return root
 
 
-def _make(tree: Path, target: str, path: str | None = None) -> subprocess.CompletedProcess:
+def _make(
+    tree: Path, target: str, path: str | None = None, home: Path | None = None
+) -> subprocess.CompletedProcess:
     env = {**os.environ, "PATH": path or os.environ["PATH"]}
+    if home is not None:
+        env["HOME"] = str(home)
     return subprocess.run(
         [MAKE, "-s", "-C", str(tree), target], capture_output=True, text=True, env=env
     )
@@ -154,3 +159,76 @@ def test_audit_fails_when_a_tool_is_missing(tree, tmp_path, missing):
     result = _audit(tree, path)
     assert result.returncode != 0, result.stdout
     assert f"{missing} is not installed" in result.stdout
+
+
+LINT_TOOLS = ("actionlint", "codespell", "ruff", "shellcheck", "shfmt", "yamllint")
+
+
+def test_lint_workflows_fails_when_actionlint_is_missing(tree, tmp_path):
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    path = _path_without(tmp_path, "actionlint", LINT_TOOLS)
+    result = _make(tree, "lint-workflows", path, home=empty_home)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "actionlint is not installed" in result.stderr
+    assert "pip" not in result.stderr.lower()
+    assert "SKIP" not in result.stdout + result.stderr
+    assert "Workflow linting complete" not in result.stdout
+
+
+def test_lint_workflows_uses_home_go_bin_fallback_and_propagates_failure(tree, tmp_path):
+    _require("actionlint")
+    path = _path_without(tmp_path, "actionlint", LINT_TOOLS)
+    go_home = tmp_path / "go-home"
+    fallback = go_home / "go" / "bin" / "actionlint"
+    fallback.parent.mkdir(parents=True)
+    real_actionlint = shutil.which("actionlint")
+    assert real_actionlint is not None
+    fallback.write_text(f'#!/bin/sh\nexec "{real_actionlint}" "$@"\n', encoding="utf-8")
+    fallback.chmod(0o755)
+
+    passed = _make(tree, "lint-workflows", path, home=go_home)
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+
+    fallback.write_text(
+        "#!/bin/sh\necho 'planted actionlint failure' >&2\nexit 1\n", encoding="utf-8"
+    )
+    failed = _make(tree, "lint-workflows", path, home=go_home)
+    assert failed.returncode != 0
+    assert "planted actionlint failure" in failed.stderr
+    assert "Workflow linting complete" not in failed.stdout
+
+
+@pytest.mark.parametrize("missing", ["yamllint", "actionlint"])
+def test_lint_fails_when_yamllint_or_actionlint_is_missing(tree, tmp_path, missing):
+    _require(*(tool for tool in LINT_TOOLS if tool != missing))
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    path = _path_without(tmp_path, missing, LINT_TOOLS)
+    result = _make(tree, "lint", path, home=empty_home)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert f"{missing} is not installed" in result.stderr
+    if missing == "actionlint":
+        assert "pip" not in result.stderr.lower()
+    assert "SKIP" not in result.stdout + result.stderr
+    assert "All lint checks passed" not in result.stdout
+
+
+def test_lint_does_not_hide_a_failing_first_command(tree):
+    _require(*LINT_TOOLS)
+    (tree / "scripts" / "planted.sh").write_text(
+        "#!/usr/bin/env bash\nunused_planted_var=1\n", encoding="utf-8"
+    )
+    result = _make(tree, "lint")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "unused_planted_var" in result.stdout + result.stderr
+    assert "All lint checks passed" not in result.stdout
+
+
+def test_lint_refuses_a_yamllint_error_in_github_dir(tree):
+    _require(*LINT_TOOLS)
+    (tree / ".github" / "planted.yml").write_text("---\nkey: 1\nkey: 2\n", encoding="utf-8")
+    result = _make(tree, "lint")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "planted.yml" in result.stdout + result.stderr
+    assert "All lint checks passed" not in result.stdout

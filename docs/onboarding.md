@@ -54,13 +54,14 @@ When an autonomous agent is initialized in or migrated to this repository, it mu
 
 ### Order 1: Verify Environment & Tools
 
-Verify that the host environment has GNU Make, Python 3.12 or later (`requires-python` in `pyproject.toml`; CI also runs the suite on 3.14, the `python3` of the `ubuntu:26.04` build container), ShellCheck, Yamllint, and kernel build utilities:
+Verify that the host environment has GNU Make, Python 3.12 or later (`requires-python` in `pyproject.toml`; CI also runs the suite on 3.14, the `python3` of the `ubuntu:26.04` build container), ShellCheck, Yamllint, Actionlint (`PATH` or `$HOME/go/bin/actionlint`; `actionlint` is a standalone Go binary, not a `pip` package), and kernel build utilities:
 
 ```bash
 make --version
 python3 --version
 shellcheck --version
 yamllint --version
+actionlint --version
 ```
 
 Install the test and documentation dependencies from the hash-pinned lock file
@@ -78,6 +79,8 @@ Run the local quality gates:
 make lint
 make test
 ```
+
+`make lint` and `make lint-workflows` exit non-zero when `yamllint`, `actionlint`, `shellcheck`, `codespell`, `shfmt`, or `ruff` is missing instead of skipping. Setting `NUCLEUS_STRICT_SKIPS=1`, as `.github/workflows/ci.yml` does, makes `make test` fail if any pytest test skips unless its exact test ID without parameters is declared in `tests/ci-skips.json` with a reason and the `ci.yml` job that runs it.
 
 Confirm:
 
