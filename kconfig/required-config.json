@@ -160,7 +160,7 @@
     },
     {
       "id": "mq-deadline",
-      "claim": "mq-deadline I/O scheduler (README.md, docs/streams.md)",
+      "claim": "mq-deadline I/O scheduler (docs/streams.md)",
       "streams": "all",
       "architectures": "all",
       "symbols": {

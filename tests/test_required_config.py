@@ -6,7 +6,9 @@ list, the list must cover every line of kconfig/k8s-node.config, and each way a 
 or the list can be wrong must be refused.
 """
 
+import dataclasses
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -256,6 +258,38 @@ def test_documented_configuration_claims_are_listed():
     assert "CONFIG_PREEMPT_RT" in realtime.symbols
     assert realtime.symbols["CONFIG_HZ_1000"] == "y"
     assert realtime.symbols["CONFIG_PREEMPT_RT"] == "y"
+    everywhere = tuple(VERSIONS["architectures"])
+    deadline, nvme = claims["mq-deadline"], claims["nvme-tcp"]
+    assert deadline.symbols == {"CONFIG_MQ_IOSCHED_DEADLINE": "y"}
+    assert deadline.architectures == everywhere
+    assert nvme.symbols == {"CONFIG_NVME_TCP": "built"}
+    assert nvme.architectures == ("x86_64", "arm64")
+    assert "CONFIG_MQ_IOSCHED_DEADLINE" not in claims["bbr"].symbols
+
+
+def _unmentioned(claims):
+    """The (claim id, document) pairs where a cited document lacks a part of the claim id."""
+    found = []
+    for claim in claims:
+        for name in re.findall(r"[\w./-]+\.md", claim.text):
+            text = (REPO_ROOT / name).read_text(encoding="utf-8").lower()
+            if not all(part in text for part in claim.ident.split("-")):
+                found.append((claim.ident, name))
+    return found
+
+
+def test_a_claim_cites_only_documents_that_mention_it():
+    """A failure prints the claim text, so every document it cites must carry the claim."""
+    claims = crc.load_claims(REQUIRED)
+    assert any(".md" in claim.text for claim in claims)
+    assert _unmentioned(claims) == []
+
+
+def test_a_claim_citing_a_silent_document_is_found():
+    """Planted: README.md does not name mq-deadline, so citing it is reported."""
+    deadline = next(c for c in crc.load_claims(REQUIRED) if c.ident == "mq-deadline")
+    planted = dataclasses.replace(deadline, text="mq-deadline I/O scheduler (README.md)")
+    assert _unmentioned([planted]) == [("mq-deadline", "README.md")]
 
 
 def test_docs_make_no_latency_promise():
