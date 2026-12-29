@@ -278,3 +278,66 @@ def test_release_build_workflow_attestation_and_caller_permissions():
     assert publish_job["permissions"] == {"contents": "write"}
     assert "id-token" not in publish_job["permissions"]
     assert "attestations" not in publish_job["permissions"]
+
+
+@pytest.mark.parametrize(
+    ("repository", "tag", "signer"),
+    [
+        ("tekmora/nucleus", LEGACY_TAG, REPO),
+        ("tekmora/nucleus", "v7.2.11-mainstream-lusoris1", REPO),
+        ("tekmora/nucleus", "v7.2.11-mainstream-lusoris2", "tekmora/nucleus"),
+        ("example/nucleus", LEGACY_TAG, "example/nucleus"),
+    ],
+)
+def test_transfer_keeps_original_signer_only_for_recorded_tags(repository, tag, signer):
+    """The owner of a download need not have signed it, and forks keep their own identities."""
+    result = subprocess.run(
+        ["python3", str(SCRIPT), "--repo", repository, "--tag", tag],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    workflow = "publish-release.yml" if tag == LEGACY_TAG else "release-build.yml"
+    assert (
+        result.stdout.strip()
+        == f"https://github.com/{signer}/.github/workflows/{workflow}@refs/tags/{tag}"
+    )
+
+
+@pytest.mark.parametrize("tag", [LEGACY_TAG, NEW_TAG])
+def test_custom_v1_policy_without_transfer_preserves_supplied_owner(tmp_path, tag):
+    """The original v1 format predates repository transfers."""
+    config = json.loads(RELEASE_SIGNERS_JSON.read_text())
+    del config["transfer"]
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps(config))
+    result = subprocess.run(
+        ["python3", str(SCRIPT), "--data", str(policy), "--repo", "example/fork", "--tag", tag],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    workflow = "publish-release.yml" if tag == LEGACY_TAG else "release-build.yml"
+    assert (
+        result.stdout.strip()
+        == f"https://github.com/example/fork/.github/workflows/{workflow}@refs/tags/{tag}"
+    )
+
+
+@pytest.mark.parametrize("transfer", [None, {}, {"repository": "example/fork"}])
+def test_invalid_transfer_is_not_an_absent_transfer(tmp_path, transfer):
+    """A malformed policy must not silently select the current owner."""
+    config = json.loads(RELEASE_SIGNERS_JSON.read_text())
+    config["transfer"] = transfer
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps(config))
+    result = subprocess.run(
+        ["python3", str(SCRIPT), "--data", str(policy), "--repo", "example/fork", "--tag", NEW_TAG],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert "invalid transfer record" in result.stderr

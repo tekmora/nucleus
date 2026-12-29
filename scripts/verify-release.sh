@@ -57,7 +57,7 @@ check_listing() {
     case "${name}" in
       SHA256SUMS | SHA256SUMS.bundle | "kernel-${stream}.manifest.json" | "kernel-${stream}.provenance.sigstore.json") continue ;;
     esac
-    printf '%s\n' "${listed[@]}" | grep -Fqx -- "${name}" \
+    printf '%s\n' "${listed[@]}" | grep -Fx -- "${name}" >/dev/null \
       || die "asset not listed in SHA256SUMS: ${name}"
   done
   (cd "${dir}" && sha256sum --check --strict --quiet SHA256SUMS) \

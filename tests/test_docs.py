@@ -162,9 +162,24 @@ def _check_table_assets_match_publish_globs(workflow: dict, install_content: str
     ]
 
     table_assets = re.findall(r"^\|\s*`([^`]+)`\s*\|", install_content, re.MULTILINE)
-    assert len(table_assets) == 11, (
-        f"Expected 11 table assets in docs/install.md, found {len(table_assets)}: {table_assets}"
-    )
+    assert len(table_assets) == len(set(table_assets)), "Duplicate install asset"
+    # Two upload patterns expand to multiple files. A single match would
+    # hide a missing package or signature even with full pattern coverage.
+    groups = {
+        "*.deb": {
+            "linux-image-<kernelrelease>_<pkgversion>_amd64.deb",
+            "linux-headers-<kernelrelease>_<pkgversion>_amd64.deb",
+            "linux-libc-dev_<pkgversion>_amd64.deb",
+        },
+        "SHA256SUMS*": {"SHA256SUMS", "SHA256SUMS.bundle"},
+    }
+    for pattern in globs:
+        matches = set(fnmatch.filter(table_assets, pattern))
+        assert matches, f"Missing from docs/install.md: {pattern}"
+        if pattern in groups:
+            assert matches == groups[pattern], f"Incomplete asset group: {pattern}"
+        else:
+            assert len(matches) == 1, f"Unexpected asset group: {pattern}"
     for asset in table_assets:
         matched = any(fnmatch.fnmatch(asset, g) for g in globs)
         assert matched, (
@@ -357,7 +372,7 @@ def test_security_md_mirrored_in_community():
 
     norm_root = root_security.replace(
         "[`versions.json`](versions.json)",
-        "[`versions.json`](https://github.com/cordanaLLM/nucleus/blob/main/versions.json)",
+        "[`versions.json`](https://github.com/tekmora/nucleus/blob/main/versions.json)",
     )
     assert norm_root == comm_security, (
         "docs/community/security.md must mirror SECURITY.md (differing only in versions.json link form)"
@@ -391,3 +406,31 @@ def test_no_document_claims_an_apt_archive():
     assert apt_archive_claims(files) == []
     planted = {"docs/packaging.md": "Published to apt.example.com via reprepro."}
     assert apt_archive_claims(planted) == ["docs/packaging.md"]
+
+
+def test_published_uki_is_not_listed_as_missing():
+    """The release includes the UKI. Its Secure Boot signature is a separate limitation."""
+    guide = (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8")
+    (row,) = (line for line in guide.splitlines() if "-uki.efi` |" in line)
+    assert "no Secure Boot signature" in row
+    limitations = guide.split("## 5. Not Provided Today", 1)[1]
+    headings = re.findall(r"^- \*\*([^*]+)\*\*", limitations, re.MULTILINE)
+    assert "A Secure Boot signature" in headings
+    assert not any(
+        re.search(r"\b(?:UKI|Unified Kernel Image)\b", title, re.I) for title in headings
+    )
+
+
+def test_quickstart_prerequisites_and_signer_selection():
+    """Both entry points give the supported interpreter before the first command."""
+    for name in ("README.md", "docs/index.md"):
+        text = (REPO_ROOT / name).read_text()
+        before_clone, command, _ = text.partition("git clone")
+        assert command and re.search(r"\bGit\b", before_clone)
+        assert "Python 3.12 or newer" in before_clone
+    guide = (REPO_ROOT / "docs/index.md").read_text()
+    assert guide.index("python3 -m venv") < guide.index("python -m pip install --require-hashes")
+    security = (REPO_ROOT / "SECURITY.md").read_text()
+    assert "release_signer_identity.py --repo tekmora/nucleus" in security
+    assert "transfer.tags" in security
+    assert "gh attestation verify" in security
