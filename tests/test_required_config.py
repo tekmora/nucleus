@@ -259,21 +259,29 @@ def test_documented_configuration_claims_are_listed():
     assert realtime.symbols["CONFIG_HZ_1000"] == "y"
     assert realtime.symbols["CONFIG_PREEMPT_RT"] == "y"
     everywhere = tuple(VERSIONS["architectures"])
+    for name in ("bbr", "mq-deadline", "nvme-tcp"):
+        assert claims[name].streams == tuple(VERSIONS["streams"]), name
     deadline, nvme = claims["mq-deadline"], claims["nvme-tcp"]
     assert deadline.symbols == {"CONFIG_MQ_IOSCHED_DEADLINE": "y"}
     assert deadline.architectures == everywhere
     assert nvme.symbols == {"CONFIG_NVME_TCP": "built"}
     assert nvme.architectures == ("x86_64", "arm64")
-    assert "CONFIG_MQ_IOSCHED_DEADLINE" not in claims["bbr"].symbols
+    assert claims["bbr"].symbols == {"CONFIG_TCP_CONG_BBR": "y", "CONFIG_DEFAULT_BBR": "y"}
+
+
+def _states(line, ident):
+    """Whether one line carries every part of a claim id as a whole word."""
+    words = set(re.findall(r"[a-z0-9]+", line.lower()))
+    return words.issuperset(ident.split("-"))
 
 
 def _unmentioned(claims):
-    """The (claim id, document) pairs where a cited document lacks a part of the claim id."""
+    """The (claim id, document) pairs where no line of a cited document states the claim."""
     found = []
     for claim in claims:
-        for name in re.findall(r"[\w./-]+\.md", claim.text):
-            text = (REPO_ROOT / name).read_text(encoding="utf-8").lower()
-            if not all(part in text for part in claim.ident.split("-")):
+        for name in re.findall(r"[\w./-]+\.md", claim.text, re.IGNORECASE):
+            lines = (REPO_ROOT / name).read_text(encoding="utf-8").splitlines()
+            if not any(_states(line, claim.ident) for line in lines):
                 found.append((claim.ident, name))
     return found
 
@@ -290,6 +298,20 @@ def test_a_claim_citing_a_silent_document_is_found():
     deadline = next(c for c in crc.load_claims(REQUIRED) if c.ident == "mq-deadline")
     planted = dataclasses.replace(deadline, text="mq-deadline I/O scheduler (README.md)")
     assert _unmentioned([planted]) == [("mq-deadline", "README.md")]
+
+
+@pytest.mark.parametrize(
+    ("line", "ident", "stated"),
+    [
+        ("| `nvme-tcp` | all |", "nvme-tcp", True),
+        ("AMD Radeon for ROCm", "amd-rocm", True),
+        ("NVMe over PCIe only", "nvme-tcp", False),
+        ("the `tcp_bbr3` module", "bbr", False),
+        ("the next schedule", "sched-ext", False),
+    ],
+)
+def test_a_line_states_a_claim_only_with_every_whole_word(line, ident, stated):
+    assert _states(line, ident) is stated
 
 
 def test_docs_make_no_latency_promise():
