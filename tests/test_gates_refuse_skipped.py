@@ -414,7 +414,7 @@ RAW_QUOTA_CHECK_RUNS_PAGE = {
             "output": {
                 "title": "⏭️ Skipped",
                 "summary": (
-                    "Quota notice:\n"
+                    "Sorry @example, Sourcery didn't review this pull request. "
                     "You've used all 10,000 of your free open source reviewed lines "
                     "for this month."
                 ),

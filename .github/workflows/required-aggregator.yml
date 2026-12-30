@@ -26,7 +26,7 @@
 # (--ignore-check "Evaluate required checks" and legacy --ignore-check required-checks).
 # Skipped checks pass only when named with --allow-skip (Semgrep SAST, Trivy Filesystem CVE Scan,
 # verify-tool-release), when their suite belongs to a downstream workflow_run or schedule workflow,
-# or when scripts/required_checks_gate.py positively matches a completed Sourcery monthly quota skip
+# or when scripts/required_checks_gate.py positively matches a completed Sourcery quota or line-limit skip
 # or CodeRabbit rate-limit neutral check run by app ID, slug, check name, conclusion, title and summary.
 
 name: required-aggregator
