@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from process_deadlines import CLI_TIMEOUT
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = REPO_ROOT / "tests" / "fixtures" / "kernel-requirement" / "aegis-os.json"
 TOP_KEYS = {"schema", "nucleus_revision", "evidence_level", "policy", "verdict", "documents"}
@@ -37,6 +39,7 @@ def _run(tmp_path: Path, document: dict) -> tuple[int, dict]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert report_path.exists(), completed.stderr
     return completed.returncode, json.loads(report_path.read_text(encoding="utf-8"))
@@ -109,6 +112,7 @@ def test_an_isolated_run_leaves_no_bytecode_in_the_checkout(tmp_path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert completed.returncode == 0, completed.stderr
     assert not list(checkout.rglob("__pycache__")), "the run wrote bytecode into the checkout"

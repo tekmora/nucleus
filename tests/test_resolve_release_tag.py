@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "resolve_release_tag.py"
@@ -48,6 +49,7 @@ def _run_cli(*args: str, env: dict[str, str] | None = None) -> subprocess.Comple
         text=True,
         env={**base, **(env or {})},
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -155,6 +157,7 @@ def _dry_run(stream: str, rev: str, tmp_path: Path) -> subprocess.CompletedProce
         text=True,
         cwd=REPO_ROOT,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 

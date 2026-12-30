@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,7 +32,10 @@ WORKSTATION_PATH_PATTERNS = [
 def tracked_files(root: Path) -> list[Path]:
     """Every file in the git index of ``root``; fails when git does."""
     out = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True
+        ["git", "-C", str(root), "ls-files", "-z"],
+        capture_output=True,
+        check=True,
+        timeout=CLI_TIMEOUT,
     ).stdout
     return [root / name for name in out.decode("utf-8").split("\0") if name]
 
@@ -69,12 +73,16 @@ PLANTED_PATHS = ["/ho" + "me/someone", "/Us" + "ers/someone", "C:" + "\\Users\\s
 @pytest.fixture
 def planted(tmp_path):
     """A git repository with one tracked leak file, one untracked one and one clean file."""
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=CLI_TIMEOUT)
     (tmp_path / "leak.conf").write_text(
         "\n".join(PLANTED_IPS + PLANTED_PATHS) + "\n", encoding="utf-8"
     )
     (tmp_path / "clean.txt").write_text("192.0.2.10 kernel.example.com\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(tmp_path), "add", "leak.conf", "clean.txt"], check=True)
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "add", "leak.conf", "clean.txt"],
+        check=True,
+        timeout=CLI_TIMEOUT,
+    )
     (tmp_path / "untracked.log").write_text(PLANTED_PATHS[0] + "\n", encoding="utf-8")
     return tmp_path
 

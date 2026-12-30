@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 from scripts.check_tool_release import check_tag_syntax
 
@@ -126,7 +127,11 @@ def test_refuse_version_mismatch(tmp_path: Path):
     repo = init_repo(tmp_path, version="0.3.0")
     # Tag it as nucleus-v0.4.0 despite VERSION holding 0.3.0
     subprocess.run(
-        ["git", "tag", "-f", "nucleus-v0.4.0"], cwd=repo, check=True, capture_output=True
+        ["git", "tag", "-f", "nucleus-v0.4.0"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     result = _run(["--tag", "nucleus-v0.4.0", "--repo-root", str(repo)])
     assert result.returncode == 1
@@ -155,27 +160,35 @@ def test_refuse_tag_not_on_origin_main(tmp_path: Path):
         cwd=repo,
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     subprocess.run(
         ["git", "checkout", "-b", "side-branch", "HEAD~1"],
         cwd=repo,
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     subprocess.run(
         ["git", "commit", "--allow-empty", "-m", "feature on side branch"],
         cwd=repo,
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     subprocess.run(
-        ["git", "tag", "-f", "nucleus-v0.4.0"], cwd=repo, check=True, capture_output=True
+        ["git", "tag", "-f", "nucleus-v0.4.0"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     subprocess.run(
         ["git", "update-ref", "refs/remotes/origin/main", "main"],
         cwd=repo,
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     result = _run(["--tag", "nucleus-v0.4.0", "--repo-root", str(repo)])
     assert result.returncode == 1
@@ -277,6 +290,7 @@ def test_refuse_release_json_target_commitish_different_commit(tmp_path: Path):
         cwd=repo,
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     # targetCommitish 'main' now points to a newer commit than tag nucleus-v0.4.0
     release_json = _make_release_json(tmp_path / "release.json", target_commitish="main")

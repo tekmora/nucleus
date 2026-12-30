@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -105,7 +106,11 @@ def test_the_report_names_symbol_request_resolution_and_fragment(tmp_path):
 def _run(*args: str) -> subprocess.CompletedProcess:
     script = REPO_ROOT / "scripts" / "kconfig_survival.py"
     return subprocess.run(
-        [sys.executable, str(script), *args], capture_output=True, text=True, check=False
+        [sys.executable, str(script), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -192,6 +197,7 @@ def _resolve(tmp_path, tree, env, *extra, stream="mainstream"):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     return result, output
 

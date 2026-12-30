@@ -269,13 +269,20 @@ filled the organisation and the other repositories waited.
 
 Every job that compiles a kernel or a module (`build-matrix`, `nvidia-open-module`,
 `openzfs-module`, `package-lifecycle`, `verify-requirements`, `release-build`) takes one of six
-repository-wide slots, `nucleus-kernel-slot-0` to `nucleus-kernel-slot-5`, picked from its
-`strategy.job-index`. A job-level concurrency group runs one job at a time, so at most six kernel
+repository-wide slots, `nucleus-kernel-slot-0` to `nucleus-kernel-slot-5`, assigned by matrix index
+or fixed for the double build. Each group runs one job at a time, so at most six kernel
 jobs of nucleus run at once across all workflows and runs; the others wait in their slot's queue in
 order (`queue: max`, `cancel-in-progress: false`). The scanners in `security-scans` (Semgrep,
 Trivy, Gitleaks) queue the same way, one group per scanner. A new push to a pull request still
 cancels the run of its old head (the workflow-level `cancel-in-progress` on `pull_request`).
 `tests/test_workflows.py` refuses a kernel job outside the pool.
+
+The twelve build legs share the pool with a job that compiles twice without a cache.
+Slot 5 takes that double build and one x86 build. Slot 3 takes the other three x86 builds.
+The four remaining slots each take two ARM or RISC-V builds. This keeps the double build
+off slots 0 through 3, where package lifecycle and configuration checks queue. After the
+builds finish, the first three NVIDIA and OpenZFS module jobs use separate slots.
+If the stream or architecture order changes, update the slot table and its test together.
 
 The cost is wall time: with several kernel pull requests open, a run can wait in the queue long
 enough to reach the required-checks deadline of 330 minutes, which then fails on time, not on a
@@ -373,8 +380,8 @@ out at that commit, builds `praetorctl` from it and runs:
    `<!-- caveman:on -->`, the exemption praetor documents for text that must stay in full
    sentences; the Text Register block after it is rendered from `.standards.yaml`.
 
-The lock's `pinned_version` and the `version` of each entry, `v0.0.0+catalog.3536de06c71a`,
-name the catalog content, not a praetor release: `praetorctl adopt` takes the first twelve hex
+The lock's `pinned_version` and the `version` of each entry
+identify the catalog. Praetor takes the first twelve hex
 digits of a digest over every archetype and facet under praetor's `.config/archetypes/`, so the
 version moves when that catalog changes and stays put when only praetor's code does. No check
 reads it; the digests hold the vendored catalog to the lock. The version does not name the
@@ -401,21 +408,26 @@ Pass it to the Makefile targets as `PRAETORCTL=<bin dir>/praetorctl`.
 1. Choose the new praetor commit and build `praetorctl` from it as above.
 2. Compare the five vendored files with praetor's copies at that commit:
    `.config/archetypes/os-image.yaml` and `.config/archetypes/facets/{security-high,api-public,docs-seoportal,agent-sandboxed}.yaml`.
-3. Regenerate `.standards.lock` in a scratch clone of this repository, never in your working
-   checkout:
-   `praetorctl adopt --force --profile os-image --lock-source-root <praetor checkout>`.
-   Copy back the five files if any differs, and `.standards.lock` if it differs from the
-   committed one; the lock can change while the five files do not, because its version
-   covers every archetype and facet in praetor's catalog. Copy back nothing else; adoption
-   rewrites many other files, and none of them belongs to a re-pin. praetor has no lock-only
-   command yet.
+3. Preview the managed files with
+   `praetorctl profile set --dry-run --lock-source-root <praetor checkout>`.
+   Run it again without `--dry-run` to refresh the vendored catalog and `.standards.lock`.
+   The catalog version can change even when all five files stay the same.
+   Refresh Markdown dependencies as a pair from a new adoption with the same profile and
+   facets. Check both files against the pinned engine's `tools/markdownlint/package.json` and
+   `tools/markdownlint/package-lock.json` before running `make docs-lint`.
 4. Set `PRAETOR_REF` in `.github/workflows/ci.yml` to the full SHA.
-5. Run `make governance-check PRAETOR_SRC=<praetor checkout>`, `make context`,
+5. Regenerate the hook files below `.config/agent/` and `.config/lefthook/`. In a scratch
+   clone, delete both folders, run
+   `praetorctl adopt --path . --lock-source-root <praetor checkout>`, and copy the two
+   folders back. Do not edit or reformat them here: `adopt` keeps an edited copy, and
+   `scripts/check_engine_files.py` fails CI when a file differs from the pinned engine.
+   `.config/ruff.toml` holds the engine's line length.
+6. Run `make governance-check PRAETOR_SRC=<praetor checkout>`, `make context`,
    `make ruleset`, `make lint` and `make test`, and commit every file they changed.
    `governance-check` refuses a praetor checkout whose `HEAD` is not `PRAETOR_REF`; it
    cannot tell which commit your `praetorctl` was built from, so build it at the pin.
 
-A pin whose catalog and lock did not move needs step 4 and step 5 only.
+A pin whose catalog and lock did not move needs steps 4 to 6 only.
 
 ## 6. What praetor does not enforce here yet
 

@@ -594,12 +594,10 @@ def build_init(cc: str, workdir: Path, arch: str = "x86_64") -> bytes:
             str(binary),
             str(source),
         ]
-    result = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=120)
+    except subprocess.TimeoutExpired as exc:
+        raise SmokeError(f"{cc} timed out building a static init after {exc.timeout}s") from exc
     if result.returncode != 0:
         raise SmokeError(f"{cc} could not build a static init:\n{result.stderr.strip()}")
     return binary.read_bytes()

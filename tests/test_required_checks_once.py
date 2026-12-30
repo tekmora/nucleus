@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GATE_SCRIPT = REPO_ROOT / "scripts" / "required_checks_gate.py"
@@ -373,7 +374,9 @@ def _run_once_with_stub(
         "https://github.com/o/r/actions/runs/42",
         *(extra_args or []),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    res = subprocess.run(
+        cmd, capture_output=True, text=True, env=env, check=False, timeout=CLI_TIMEOUT
+    )
     log_file = tmp_path / "gh_calls.jsonl"
     calls = [
         json.loads(line)

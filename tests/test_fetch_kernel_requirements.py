@@ -16,6 +16,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "kernel-requirement"
@@ -79,7 +80,9 @@ def _run(tmp_path: Path, versions: Path | None = None, **env: str) -> subprocess
     args = ["bash", "scripts/fetch-kernel-requirements.sh", f"--out={tmp_path / 'out'}"]
     if versions is not None:
         args.append(f"--versions={versions}")
-    return subprocess.run(args, cwd=REPO_ROOT, env=environment, capture_output=True, text=True)
+    return subprocess.run(
+        args, cwd=REPO_ROOT, env=environment, capture_output=True, text=True, timeout=CLI_TIMEOUT
+    )
 
 
 def _args(tmp_path: Path) -> list[str]:
