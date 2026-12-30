@@ -332,6 +332,8 @@ def test_security_policy_paths_exist():
     workflow_re = re.compile(r"\.github/workflows/[a-zA-Z0-9_.-]+\.ya?ml")
     script_re = re.compile(r"scripts/[a-zA-Z0-9_.-]+")
 
+    workflows_checked = 0
+    scripts_checked = 0
     for sec_file in security_files:
         assert sec_file.exists(), f"{sec_file} must exist"
         content = sec_file.read_text(encoding="utf-8")
@@ -341,6 +343,7 @@ def test_security_policy_paths_exist():
             assert target.exists(), (
                 f"Workflow referenced in {sec_file.name} does not exist: {wf_match}"
             )
+            workflows_checked += 1
 
         for script_match in script_re.findall(content):
             clean_script = script_match.rstrip(".,;:)\"'")
@@ -348,6 +351,10 @@ def test_security_policy_paths_exist():
             assert target.exists(), (
                 f"Script referenced in {sec_file.name} does not exist: {clean_script}"
             )
+            scripts_checked += 1
+
+    assert workflows_checked, "No workflow paths in the security documentation"
+    assert scripts_checked, "No script paths in the security documentation"
 
 
 def test_security_md_mirrored_in_community():

@@ -59,13 +59,16 @@ def test_each_source_names_the_release_its_stream_publishes(manifest_data, strea
 
 def test_every_signer_has_its_public_key_in_keys(manifest_data):
     """scripts/fetch-kernel-source.sh builds its keyring from keys/<FINGERPRINT>.asc."""
+    assert manifest_data["streams"], "No streams in versions.json"
     for name, entry in manifest_data["streams"].items():
+        assert entry["source"]["signers"], f"No source signers for {name}"
         for fpr in entry["source"]["signers"]:
             assert (REPO_ROOT / "keys" / f"{fpr}.asc").is_file(), (name, fpr)
 
 
 def test_a_release_candidate_comes_from_a_signed_tag(manifest_data):
     """kernel.org signs no release-candidate tarball; the only signed path is the tag."""
+    assert manifest_data["streams"], "No streams in versions.json"
     for name, entry in manifest_data["streams"].items():
         if "-rc" in entry["version"]:
             assert entry["source"]["kind"] == "git-tag", name

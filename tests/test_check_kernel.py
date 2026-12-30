@@ -137,12 +137,14 @@ def test_module_and_builtin_do_not_interchange():
 
 def test_unobserved_satisfies_nothing():
     """Negative: unrecorded symbol satisfies no state, absent included."""
+    assert vkr.STATES, "No requirement states to check"
     for state in vkr.STATES:
         assert vkr.state_satisfied(state, None) is False
 
 
 def test_non_tristate_satisfies_nothing():
     """Negative: non-tristate values do not satisfy boolean/tristate requirements."""
+    assert vkr.STATES, "No requirement states to check"
     for state in vkr.STATES:
         assert vkr.state_satisfied(state, '"y"') is False
         assert vkr.state_satisfied(state, "42") is False

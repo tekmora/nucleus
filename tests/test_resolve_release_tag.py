@@ -203,6 +203,7 @@ def test_the_resolver_accepts_exactly_the_revisions_the_build_accepts(tmp_path, 
 def test_streams_sharing_a_version_resolve_by_name():
     """Two streams may carry one upstream version; the tag's stream decides."""
     shared = dict.fromkeys(STREAMS, STREAMS[FIRST])
+    assert shared, "No streams to resolve by name"
     for name in shared:
         assert resolver.resolve(_tag(STREAMS[FIRST], name), shared).stream == name
 

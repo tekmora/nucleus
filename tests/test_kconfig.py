@@ -64,6 +64,7 @@ def test_the_realtime_stream_declares_expert_for_preempt_rt():
 
 def test_btf_is_declared_with_its_chain_wherever_sched_ext_is():
     """SCHED_CLASS_EXT depends on DEBUG_INFO_BTF, which needs DEBUG_INFO and DEBUG_KERNEL."""
+    checked = 0
     for arch in VERSIONS["architectures"]:
         config = vkr.read_config(KCONFIG / f"{arch}.config")
         if config.get("CONFIG_SCHED_CLASS_EXT") != "y":
@@ -77,10 +78,13 @@ def test_btf_is_declared_with_its_chain_wherever_sched_ext_is():
         ):
             assert config.get(f"CONFIG_{symbol}") == "y", (arch, symbol)
         assert config.get("CONFIG_DEBUG_INFO_REDUCED") in (None, "n"), arch
+        checked += 1
+    assert checked, "No architecture enables CONFIG_SCHED_CLASS_EXT"
 
 
 def test_every_architecture_fragment_declares_sched_ext():
     """Every architecture fragment declares CONFIG_SCHED_CLASS_EXT=y (issue #160)."""
+    assert VERSIONS["architectures"], "No architectures in versions.json"
     for arch in VERSIONS["architectures"]:
         config = vkr.read_config(KCONFIG / f"{arch}.config")
         assert config.get("CONFIG_SCHED_CLASS_EXT") == "y", (
@@ -90,6 +94,7 @@ def test_every_architecture_fragment_declares_sched_ext():
 
 def test_every_architecture_fragment_declares_btf():
     """Every architecture fragment in kconfig/*.config must declare CONFIG_DEBUG_INFO_BTF=y."""
+    assert VERSIONS["architectures"], "No architectures in versions.json"
     for arch in VERSIONS["architectures"]:
         config = vkr.read_config(KCONFIG / f"{arch}.config")
         assert config.get("CONFIG_DEBUG_INFO_BTF") == "y", (
@@ -99,6 +104,7 @@ def test_every_architecture_fragment_declares_btf():
 
 def test_proc_config_gz_exists_where_a_requirement_can_probe_it():
     """The kernel-config probe reads /proc/config.gz: IKCONFIG and IKCONFIG_PROC."""
+    assert vkr.ARCHITECTURES, "No architectures supported by the requirement verifier"
     for arch in vkr.ARCHITECTURES.values():
         config = vkr.read_config(KCONFIG / f"{arch}.config")
         assert config.get("CONFIG_IKCONFIG") == "y", arch
@@ -107,18 +113,24 @@ def test_proc_config_gz_exists_where_a_requirement_can_probe_it():
 
 def test_bbr_is_declared_with_the_menu_it_sits_in():
     """TCP_CONG_BBR sits inside "if TCP_CONG_ADVANCED"; only the x86_64 defconfig sets it."""
+    checked = 0
     for arch in VERSIONS["architectures"]:
         config = vkr.read_config(KCONFIG / f"{arch}.config")
         if config.get("CONFIG_TCP_CONG_BBR") in ("y", "m"):
             assert config.get("CONFIG_TCP_CONG_ADVANCED") == "y", arch
+            checked += 1
+    assert checked, "No architecture enables CONFIG_TCP_CONG_BBR"
 
 
 def test_a_built_in_virtio_fs_is_declared_with_a_built_in_fuse():
     """VIRTIO_FS depends on FUSE_FS, and a tristate is capped by what it depends on."""
+    checked = 0
     for arch in VERSIONS["architectures"]:
         config = vkr.read_config(KCONFIG / f"{arch}.config")
         if config.get("CONFIG_VIRTIO_FS") == "y":
             assert config.get("CONFIG_FUSE_FS") == "y", arch
+            checked += 1
+    assert checked, "No architecture builds in CONFIG_VIRTIO_FS"
 
 
 # --- BPF trampolines (docs/adr/0011) ---------------------------------------------------------

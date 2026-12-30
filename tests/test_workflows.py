@@ -42,9 +42,15 @@ def _top_level_write_scopes(parsed: dict) -> list[str]:
     return []
 
 
+def _workflow_files() -> list[Path]:
+    workflows = sorted(WORKFLOWS_DIR.glob("*.yml"))
+    assert workflows, "No workflow files in .github/workflows/"
+    return workflows
+
+
 def test_workflows_least_privilege_permissions():
     """Ensure all workflows declare explicit top-level least-privilege permissions."""
-    for wf in WORKFLOWS_DIR.glob("*.yml"):
+    for wf in _workflow_files():
         content = wf.read_text(encoding="utf-8")
         parsed = yaml.safe_load(content)
         assert "permissions" in parsed, f"Workflow {wf.name} missing top-level permissions block"
@@ -602,11 +608,15 @@ def test_renovate_custom_manager_matches_workflow_image_env_pins():
 def test_no_run_block_interpolates_event_data():
     """Event data reaches a script through env:, never through ${{ }} inside a run: block."""
     event_data = re.compile(r"\$\{\{[^}]*github\.(event|head_ref)[^}]*\}\}")
+    checked = 0
     for wf in WORKFLOWS_DIR.glob("*.yml"):
         parsed = yaml.safe_load(wf.read_text(encoding="utf-8"))
         for job in parsed["jobs"].values():
             for step in job.get("steps", []):
                 assert not event_data.search(step.get("run", "")), f"{wf.name}: {step.get('name')}"
+                if "run" in step:
+                    checked += 1
+    assert checked, "No workflow run blocks to check for event data"
 
 
 LOCK_FILE = REPO_ROOT / "requirements-test.txt"
@@ -683,7 +693,7 @@ def _step(run: str) -> str:
 
 def test_every_workflow_pip_install_requires_hashes():
     """Every pip install in a workflow installs a requirements file with --require-hashes."""
-    for wf in sorted(WORKFLOWS_DIR.glob("*.yml")):
+    for wf in _workflow_files():
         assert not _unhashed_pip_installs(wf.read_text(encoding="utf-8")), wf.name
 
 
@@ -707,7 +717,7 @@ def test_an_unhashed_pip_install_is_refused(run: str):
 
 def test_no_workflow_downloads_into_a_shell():
     """No workflow executes what curl or wget returned; a download is verified first."""
-    for wf in sorted(WORKFLOWS_DIR.glob("*.yml")):
+    for wf in _workflow_files():
         assert not _downloads_into_shell(wf.read_text(encoding="utf-8")), wf.name
 
 
@@ -1717,6 +1727,7 @@ def test_container_jobs_install_envsubst_before_cosign_installer():
 def test_every_pull_request_job_stops_on_a_draft():
     """A draft runs no gate (HISS-18): each job a pull request starts begins with the draft step,
     and the trigger listens for ready_for_review so the gate runs once the draft is marked ready."""
+    checked = 0
     for path in sorted(WORKFLOWS_DIR.glob("*.yml")):
         parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
         # PyYAML reads an unquoted key "on" as a boolean.
@@ -1730,6 +1741,8 @@ def test_every_pull_request_job_stops_on_a_draft():
             assert first["name"] == DRAFT_STEP, f"{path.name}: {name}"
             assert first["if"] == "github.event.pull_request.draft == true", f"{path.name}: {name}"
             assert first["run"].rstrip().endswith("exit 1"), f"{path.name}: {name}"
+            checked += 1
+    assert checked, "No jobs in pull_request workflows"
 
 
 def test_publish_release_wires_make_latest_and_prerelease_outputs():
