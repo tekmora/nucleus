@@ -416,12 +416,18 @@ Pass it to the Makefile targets as `PRAETORCTL=<bin dir>/praetorctl`.
    facets. Check both files against the pinned engine's `tools/markdownlint/package.json` and
    `tools/markdownlint/package-lock.json` before running `make docs-lint`.
 4. Set `PRAETOR_REF` in `.github/workflows/ci.yml` to the full SHA.
-5. Run `make governance-check PRAETOR_SRC=<praetor checkout>`, `make context`,
+5. Regenerate the hook files below `.config/agent/` and `.config/lefthook/`. In a scratch
+   clone, delete both folders, run
+   `praetorctl adopt --path . --lock-source-root <praetor checkout>`, and copy the two
+   folders back. Do not edit or reformat them here: `adopt` keeps an edited copy, and
+   `scripts/check_engine_files.py` fails CI when a file differs from the pinned engine.
+   `.config/ruff.toml` holds the engine's line length.
+6. Run `make governance-check PRAETOR_SRC=<praetor checkout>`, `make context`,
    `make ruleset`, `make lint` and `make test`, and commit every file they changed.
    `governance-check` refuses a praetor checkout whose `HEAD` is not `PRAETOR_REF`; it
    cannot tell which commit your `praetorctl` was built from, so build it at the pin.
 
-A pin whose catalog and lock did not move needs step 4 and step 5 only.
+A pin whose catalog and lock did not move needs steps 4 to 6 only.
 
 ## 6. What praetor does not enforce here yet
 
