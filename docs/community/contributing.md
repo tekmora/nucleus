@@ -167,8 +167,8 @@ writes that version into `VERSION`. A kernel is released by a different tag,
 `versions.json`, and whose `N` is the forge revision, 1 to 9999 without leading zeros: a
 second revision releases the same upstream version again with a new kernel release. Only
 the kernel tag starts `publish-release.yml`, a manual run must start from that tag
-(`--ref`), and the downstream dispatch needs the `KERNEL_FORGE_TOKEN` secret, checked
-before anything is built. [Packaging](../packaging.md) sections 5.4 and 5.5 describe both.
+(`--ref`), and the downstream dispatch needs a release app token for `imago`, minted
+once before anything is built. [Packaging](../packaging.md) sections 5.4 and 5.5 describe both.
 
 ### Agent Context and praetor Governance
 

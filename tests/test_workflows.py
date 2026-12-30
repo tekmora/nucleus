@@ -855,14 +855,18 @@ def _guard_step():
     return (
         steps,
         names,
-        steps[names.index("Require KERNEL_FORGE_TOKEN for the Downstream Dispatch")],
+        steps[names.index("Require the Release App Credentials")],
     )
 
 
-def _run_guard(token_set: str) -> subprocess.CompletedProcess:
-    """Execute the guard's run block the way the runner does, with only the boolean in its env."""
+def _run_guard(client_id_set: str, private_key_set: str) -> subprocess.CompletedProcess:
+    """Execute the guard's run block the way the runner does, with only the booleans in its env."""
     _, _, guard = _guard_step()
-    env = {"PATH": os.environ["PATH"], "KERNEL_FORGE_TOKEN_SET": token_set}
+    env = {
+        "PATH": os.environ["PATH"],
+        "CLIENT_ID_SET": client_id_set,
+        "PRIVATE_KEY_SET": private_key_set,
+    }
     return subprocess.run(
         ["bash", "--noprofile", "--norc", "-e", "-c", guard["run"]],
         capture_output=True,
@@ -873,13 +877,32 @@ def _run_guard(token_set: str) -> subprocess.CompletedProcess:
     )
 
 
-def test_publish_release_dispatch_requires_kernel_forge_token():
+def _check_dispatch_token_step(step):
+    """One app token step: pinned, limited to imago, with contents write and nothing else."""
+    assert re.fullmatch(r"actions/create-github-app-token@[0-9a-f]{40}", step["uses"])
+    assert step["with"] == {
+        "client-id": "${{ vars.RELEASE_APP_CLIENT_ID }}",
+        "private-key": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
+        "owner": "tekmora",
+        "repositories": "imago",
+        "permission-contents": "write",
+    }
+
+
+def test_publish_release_dispatch_uses_the_release_app_token():
     """GITHUB_TOKEN cannot dispatch to another repository, so nothing falls back to it."""
     _, _, guard = _guard_step()
     publish_steps, publish_names = _publish_release_steps()
     dispatch = publish_steps[publish_names.index("Dispatch Downstream Notification to imago")]
-    assert dispatch["with"]["token"] == "${{ secrets.KERNEL_FORGE_TOKEN }}"
-    assert guard["env"] == {"KERNEL_FORGE_TOKEN_SET": "${{ secrets.KERNEL_FORGE_TOKEN != '' }}"}
+    token = publish_steps[publish_names.index("Create Dispatch App Token")]
+    _check_dispatch_token_step(token)
+    assert dispatch["with"]["token"] == f"${{{{ steps.{token['id']}.outputs.token }}}}"
+    owner, repository = dispatch["with"]["repository"].split("/")
+    assert (token["with"]["owner"], token["with"]["repositories"]) == (owner, repository)
+    assert guard["env"] == {
+        "CLIENT_ID_SET": "${{ vars.RELEASE_APP_CLIENT_ID != '' }}",
+        "PRIVATE_KEY_SET": "${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}",
+    }
     assert "${{" not in guard["run"], "the guard reads its env, never an inline expression"
     payload = dispatch["with"]["client-payload"]
     assert "needs.build.outputs.release_version" in payload
@@ -893,31 +916,36 @@ def test_publish_release_stops_before_building_or_publishing_without_the_token()
     assert "preflight" in jobs
     assert "build" in jobs and jobs["build"].get("needs") == "preflight"
     assert "publish" in jobs and jobs["publish"].get("needs") == "build"
+    steps, names, _ = _guard_step()
+    assert names == ["Require the Release App Credentials", "Create Dispatch App Token"]
+    _check_dispatch_token_step(steps[1])
+    _, publish_names = _publish_release_steps()
+    created = publish_names.index("Create Dispatch App Token")
+    assert created < publish_names.index("Publish to GitHub Release")
 
 
-def test_publish_release_secret_is_read_only_by_the_dispatch_step():
-    """ADR-0005: the token value reaches the dispatch step alone; the guard sees a boolean."""
-    publish_steps, publish_names = _publish_release_steps()
-    dispatch = publish_names.index("Dispatch Downstream Notification to imago")
+def test_publish_release_reads_the_app_key_only_to_mint_tokens():
+    """ADR-0005: the key reaches the two token steps alone; the guard sees booleans."""
     text = (WORKFLOWS_DIR / "publish-release.yml").read_text(encoding="utf-8")
-    plain = re.findall(r"secrets\.KERNEL_FORGE_TOKEN(?! != '')", text)
-    assert len(plain) == 1 and "secrets.KERNEL_FORGE_TOKEN" in str(publish_steps[dispatch])
-    assert "secrets.GITHUB_TOKEN" not in text, "there is no fallback to GITHUB_TOKEN"
+    plain = re.findall(r"secrets\.RELEASE_APP_PRIVATE_KEY(?! != '')", text)
+    assert len(plain) == 2
+    assert set(re.findall(r"secrets\.(\w+)", text)) == {"RELEASE_APP_PRIVATE_KEY"}
+    assert "github.token" not in text, "there is no fallback to GITHUB_TOKEN"
 
 
-def test_publish_release_guard_refuses_without_the_token():
-    """The guard's run block exits 1 with an annotation naming the secret when it is not set."""
-    for unset in ("false", ""):
-        result = _run_guard(unset)
+def test_publish_release_guard_refuses_without_both_credentials():
+    """The guard's run block exits 1 with an annotation when either credential is not set."""
+    for unset in (("false", "true"), ("true", "false"), ("", "")):
+        result = _run_guard(*unset)
         assert result.returncode == 1, (unset, result.stdout, result.stderr)
-        assert result.stderr.startswith("::error title=Missing secret KERNEL_FORGE_TOKEN::")
-        assert "GITHUB_TOKEN cannot reach it" in result.stderr
+        assert result.stderr.startswith("::error title=Missing release app credentials::")
+        assert "GITHUB_TOKEN cannot reach imago" in result.stderr
         assert result.stdout == ""
 
 
-def test_publish_release_guard_passes_with_the_token():
-    """With the secret set the guard is silent and exits 0."""
-    result = _run_guard("true")
+def test_publish_release_guard_passes_with_both_credentials():
+    """With both set the guard is silent and exits 0."""
+    result = _run_guard("true", "true")
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
