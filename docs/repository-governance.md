@@ -198,16 +198,18 @@ from the detector-gated jobs in `security-scans.yml` plus the release-gated jobs
 `release-please.yml`, and when a listed check that failed or was cancelled passes. External review
 quota and rate-limit outcomes are never listed in `--allow-skip`: `is_quota_limited()` in
 `scripts/required_checks_gate.py` accepts a non-`success` external review check run only when its
-status is `completed` and every field projected by `CHECK_RUNS_JQ` matches one of two verified
-quota shapes — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, conclusion `skipped`,
+status is `completed` and every field projected by `CHECK_RUNS_JQ` matches one of three verified
+notices — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, conclusion `skipped`,
 `output.title` `⏭️ Skipped`, and `output.summary` first line `"Sorry @<login>, Sourcery didn't
 review this pull request. You've used all 10,000 of your free open source reviewed lines for this
-month."`) or `CodeRabbit`
+month."`), the same Sourcery check when that first line instead reports a pull request over the
+Open Source limit of 2,500 lines and links the plans, or `CodeRabbit`
 (`app.id` `347564`, `app.slug` `coderabbitai`, conclusion `neutral`, `output.title`
 `Review rate limited`, and `output.summary` first line
 `"Result: Rate limited - Review rate limited"`). Any other conclusion, non-completed status,
 missing field, wrong app, wrong title or quota lookalike fails the gate. So do Sourcery's other
-skip reasons, such as a pull request over its line limit. The gate also
+skip reasons, such as its weekly review budget, and any review that failed. A pull request over
+the line limit still needs its CodeRabbit round and a review of the exact head. The gate also
 requires at least one successful check besides itself. Skips and quota notices alone cannot pass. `tests/test_required_checks_once.py` tests `decide()`,
 `is_quota_limited()` and `CHECK_RUNS_JQ` across positive, negative, pending, boundary (`bound` vs
 `bound + 1` s), never-finishing build, excluded workflow, ignored check-name, non-Actions pending,

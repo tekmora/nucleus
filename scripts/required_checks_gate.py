@@ -60,6 +60,13 @@ SOURCERY_SKIP_TITLE = "⏭️ Skipped"
 SOURCERY_QUOTA_SUMMARY = (
     "You've used all 10,000 of your free open source reviewed lines for this month."
 )
+SOURCERY_LINE_LIMIT = 2500
+SOURCERY_LINE_LIMIT_NOTICE = re.compile(
+    r"Sorry @[A-Za-z0-9_-]+, your pull request changes ([0-9]{1,3}(?:,[0-9]{3})+) lines, "
+    r"which is over the Open Source limit of 2,500 lines\. "
+    r"\[Choose a plan\]\(https://app\.sourcery\.ai/dashboard/billing\?[A-Za-z0-9_=&-]+\) "
+    r"to review up to 10,000\."
+)
 SOURCERY_QUOTA_IDENTITY = (
     SOURCERY_APP_ID,
     SOURCERY_APP_SLUG,
@@ -242,14 +249,16 @@ def _first_line(text: str) -> str:
 
 
 def sourcery_quota_reason(summary: str) -> bool:
-    """Match the reported skip reason, never a quote in a later explanation."""
+    """Match the monthly quota or line-limit reason, never a quote in a later explanation."""
     reason = _first_line(summary)
+    if limit := SOURCERY_LINE_LIMIT_NOTICE.fullmatch(reason):
+        return int(limit[1].replace(",", "")) > SOURCERY_LINE_LIMIT
     prefix = r"Sorry @[A-Za-z0-9_-]+, Sourcery didn't review this pull request\. "
     return bool(re.fullmatch(prefix + re.escape(SOURCERY_QUOTA_SUMMARY), reason))
 
 
 def is_quota_limited(run: dict) -> bool:
-    """Whether a completed external review check run ended only from quota or rate limit."""
+    """Whether a completed external review ended only from a quota, line or rate limit."""
     if run.get("status") != "completed":
         return False
     app = run.get("app")
