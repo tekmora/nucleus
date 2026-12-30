@@ -66,6 +66,7 @@ def test_the_required_context_keeps_its_name():
 
 def test_every_literal_python_version_meets_the_floor():
     floor = tuple(int(x) for x in _floor().split("."))
+    checked = 0
     for workflow in sorted(WORKFLOWS_DIR.glob("*.yml")):
         jobs = (yaml.safe_load(workflow.read_text(encoding="utf-8")) or {}).get("jobs") or {}
         for job_id, job in jobs.items():
@@ -76,3 +77,5 @@ def test_every_literal_python_version_meets_the_floor():
                     assert tuple(int(x) for x in version.split(".")) >= floor, (
                         f"{workflow.name}:{job_id} sets up Python {version}, below {_floor()}"
                     )
+                    checked += 1
+    assert checked, "No Python versions in actions/setup-python steps"

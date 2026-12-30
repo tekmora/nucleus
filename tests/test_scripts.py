@@ -21,6 +21,7 @@ def test_scripts_executable():
 def test_scripts_shebang_and_strict_mode():
     """Ensure all scripts have shebang and set -euo pipefail."""
     scripts = list((REPO_ROOT / "scripts").glob("*.sh"))
+    assert scripts, "No shell scripts in scripts/"
     for script in scripts:
         content = script.read_text(encoding="utf-8")
         assert content.startswith("#!/usr/bin/env bash"), f"{script.name} must use bash shebang"

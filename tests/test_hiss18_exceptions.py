@@ -71,7 +71,9 @@ def test_the_claim_is_made_by_the_two_matrix_workflows():
 
 def test_no_claimed_workflow_has_a_required_job():
     contexts = required_contexts(json.loads(RULESET.read_text(encoding="utf-8")))
-    for path in claimed_workflows(load_yaml(STANDARDS)):
+    claimed = claimed_workflows(load_yaml(STANDARDS))
+    assert claimed, "No HISS-18 exceptions claim that a workflow has no required job"
+    for path in claimed:
         assert required_jobs(load_yaml(REPO_ROOT / path), contexts) == [], path
 
 

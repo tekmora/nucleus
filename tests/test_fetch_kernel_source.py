@@ -321,6 +321,8 @@ def test_a_ref_that_names_another_signed_tag_object_is_refused(tmp_path, forge):
 
 def test_the_committed_streams_and_architectures_query_cleanly():
     versions = json.loads((REPO_ROOT / "versions.json").read_text(encoding="utf-8"))
+    assert versions["streams"], "No streams in versions.json"
+    assert versions["architectures"], "No architectures in versions.json"
     for stream in versions["streams"]:
         fields = dict(vq.source_fields(versions, stream))
         assert fields["kind"] in ("tarball", "git-tag")

@@ -110,7 +110,9 @@ def test_a_bound_stream_records_the_state_of_every_symbol():
     source = vkr.Source("aegis-os", row["repository"], row["path"], None, None)
     outcome = vkr.verify_document(source, raw, row["streams"], VERSIONS, KCONFIG)
     report = vkr.outcome_json(outcome)
-    for stream in (s for s in report["streams"] if s["bound"]):
+    bound = [s for s in report["streams"] if s["bound"]]
+    assert bound, "No bound streams in the Aegis-OS report"
+    for stream in bound:
         (arch,) = stream["architectures"]
         symbols = [feature["symbol"] for feature in arch["features"]]
         assert symbols == [f["symbol"] for f in _fixture()["features"]]
