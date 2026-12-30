@@ -99,7 +99,7 @@ precedence = "override"
 SPDX-FileCopyrightText = "2025 Vectorize AI, Inc."
 SPDX-License-Identifier = "MIT"
 
-# Artwork rendered by https://github.com/plurano/design-system
+# Artwork rendered by https://github.com/plurano/lineamentum
 [[annotations]]
 path = ["docs/assets/brand/*.png"]
 precedence = "override"
