@@ -13,7 +13,7 @@ VERSION="${2:-}"
 DRY_RUN="${3:-false}"
 # Release tag the downstream verifier downloads; imago refuses a payload without it.
 RELEASE_TAG="${RELEASE_TAG:-}"
-TARGET_REPO="cordanaLLM/imago"
+TARGET_REPO="tekmora/imago"
 EVENT_TYPE="kernel_release_published"
 RESOLVED=""
 

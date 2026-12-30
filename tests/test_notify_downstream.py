@@ -80,7 +80,7 @@ def test_live_dispatch_sends_stream_version_and_tag(gh_log):
     result = _run(STREAM, RELEASE_VERSION, gh_log=gh_log, token="dummy")
     assert result.returncode == 0, result.stderr
     (call,) = _dispatches(gh_log)
-    assert "repos/cordanaLLM/imago/dispatches" in call
+    assert "repos/tekmora/imago/dispatches" in call
     for field in (
         f"client_payload[stream]={STREAM}",
         f"client_payload[version]={RELEASE_VERSION}",

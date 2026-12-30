@@ -6,7 +6,7 @@ labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
-      value: Thank you for proposing a feature for `cordanaLLM/nucleus`!
+      value: Thank you for proposing a feature for `tekmora/nucleus`!
   - type: textarea
     id: problem
     attributes:

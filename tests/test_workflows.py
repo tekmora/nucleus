@@ -1233,7 +1233,7 @@ def test_praetor_pin_is_a_full_commit_and_governance_job_verifies_it():
                 f"checkout keeps credentials: {step}"
             )
     checkout = next(
-        step for step in steps if step.get("with", {}).get("repository") == "cordanaLLM/praetor"
+        step for step in steps if step.get("with", {}).get("repository") == "tekmora/praetor"
     )
     assert checkout["with"]["ref"] == "${{ env.PRAETOR_REF }}"
 

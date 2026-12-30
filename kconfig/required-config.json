@@ -116,7 +116,7 @@
     },
     {
       "id": "xe2",
-      "claim": "Intel Arc Battlemage (Xe2) on xe with the MEI GSC clients and the card flash (README.md, docs/streams.md)",
+      "claim": "Intel Arc Battlemage (Xe2) on xe with the MEI GSC clients and the card flash (docs/index.md, docs/streams.md)",
       "streams": "all",
       "architectures": [
         "x86_64"
@@ -133,7 +133,7 @@
     },
     {
       "id": "amd-rocm",
-      "claim": "AMD Radeon for ROCm on amdgpu with KFD (README.md, docs/streams.md)",
+      "claim": "AMD Radeon for ROCm on amdgpu with KFD (docs/index.md, docs/streams.md)",
       "streams": [
         "bleeding",
         "mainstream",
@@ -150,7 +150,7 @@
     },
     {
       "id": "bbr",
-      "claim": "BBR congestion control (README.md, docs/streams.md)",
+      "claim": "BBR congestion control (docs/streams.md)",
       "streams": "all",
       "architectures": "all",
       "symbols": {
@@ -169,7 +169,7 @@
     },
     {
       "id": "nvme-tcp",
-      "claim": "NVMe-oF TCP host driver (README.md, docs/streams.md)",
+      "claim": "NVMe-oF TCP host driver (docs/streams.md)",
       "streams": "all",
       "architectures": [
         "x86_64",

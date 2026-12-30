@@ -25,7 +25,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import verify_kernel_requirement as vkr  # noqa: E402
 
 SCHEMA = "aegis.p01-nucleus.kernel-requirement.v1"
-HEADS = {"cordanaLLM/imago": "1" * 40, "cordanaLLM/Aegis-OS": "2" * 40}
+HEADS = {"tekmora/imago": "1" * 40, "tekmora/Aegis-OS": "2" * 40}
 DISPATCH_REF = "3" * 40
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="the script needs bash")
@@ -55,8 +55,8 @@ def _files() -> dict[str, str]:
     """Every endpoint the stub serves: each document at its default head and at DISPATCH_REF."""
     served = {}
     for repo, path, name in (
-        ("cordanaLLM/imago", "kernel/requirement.json", "imago.json"),
-        ("cordanaLLM/Aegis-OS", "build/kernel-requirement.json", "aegis-os.json"),
+        ("tekmora/imago", "kernel/requirement.json", "imago.json"),
+        ("tekmora/Aegis-OS", "build/kernel-requirement.json", "aegis-os.json"),
     ):
         for ref in (HEADS[repo], DISPATCH_REF):
             served[f"repos/{repo}/contents/{path}?ref={ref}"] = str(FIXTURES / name)
@@ -109,9 +109,9 @@ def test_a_scheduled_run_reads_every_document_at_its_resolved_default_branch(tmp
     out = tmp_path / "out"
     assert _args(tmp_path) == [
         f"--requirement=imago={out / 'imago.json'}",
-        f"--ref=imago={HEADS['cordanaLLM/imago']}",
+        f"--ref=imago={HEADS['tekmora/imago']}",
         f"--requirement=aegis-os={out / 'aegis-os.json'}",
-        f"--ref=aegis-os={HEADS['cordanaLLM/Aegis-OS']}",
+        f"--ref=aegis-os={HEADS['tekmora/Aegis-OS']}",
     ]
     assert (out / "imago.json").read_bytes() == (FIXTURES / "imago.json").read_bytes()
     assert (
@@ -126,9 +126,9 @@ def test_a_dispatch_pins_the_row_its_source_names_and_resolves_the_others(tmp_pa
     assert f"--ref=imago={DISPATCH_REF}" in args
     assert f"--sha256=imago={'4' * 64}" in args
     assert "--correlation-id=imago=imago-kernel-requirement-0001" in args
-    assert f"--ref=aegis-os={HEADS['cordanaLLM/Aegis-OS']}" in args
+    assert f"--ref=aegis-os={HEADS['tekmora/Aegis-OS']}" in args
     log = (tmp_path / "gh.log").read_text(encoding="utf-8")
-    assert "repos/cordanaLLM/imago/commits/HEAD" not in log, "a pinned row is not re-resolved"
+    assert "repos/tekmora/imago/commits/HEAD" not in log, "a pinned row is not re-resolved"
 
 
 def test_a_second_dispatched_source_is_pinned_not_refused(tmp_path):
@@ -147,7 +147,7 @@ def test_a_second_dispatched_source_is_pinned_not_refused(tmp_path):
     assert result.returncode == 0, result.stderr
     args = _args(tmp_path)
     assert f"--ref=aegis-os={DISPATCH_REF}" in args
-    assert f"--ref=imago={HEADS['cordanaLLM/imago']}" in args
+    assert f"--ref=imago={HEADS['tekmora/imago']}" in args
 
 
 @pytest.mark.parametrize(
@@ -179,10 +179,10 @@ def test_a_payload_cannot_inject_a_workflow_command(tmp_path):
 
 
 def test_a_document_that_cannot_be_fetched_stops_the_run(tmp_path):
-    heads = dict(HEADS, **{"cordanaLLM/Aegis-OS": "5" * 40})
+    heads = dict(HEADS, **{"tekmora/Aegis-OS": "5" * 40})
     result = _run(tmp_path, EVENT_NAME="schedule", GH_STUB_HEADS=json.dumps(heads))
     assert result.returncode == 1
-    assert "could not fetch cordanaLLM/Aegis-OS/build/kernel-requirement.json" in result.stderr
+    assert "could not fetch tekmora/Aegis-OS/build/kernel-requirement.json" in result.stderr
 
 
 @pytest.mark.parametrize(
