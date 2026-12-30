@@ -434,3 +434,9 @@ def test_quickstart_prerequisites_and_signer_selection():
     assert "release_signer_identity.py --repo tekmora/nucleus" in security
     assert "transfer.tags" in security
     assert "gh attestation verify" in security
+
+
+def test_navigation_does_not_carry_the_previous_pages_heading():
+    """The Install link must not inherit an unrelated home page fragment."""
+    features = _load_mkdocs_config()["theme"]["features"]
+    assert not {"navigation.instant", "navigation.tracking"}.issubset(features)
