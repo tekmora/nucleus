@@ -69,3 +69,16 @@ select = [
 ignore = [
     "E501",
 ]
+
+# Engine-owned files, kept as the pinned engine writes them. One entry per file and rule in
+# .config/lint-exceptions.yaml, which tests/test_lint_exceptions.py holds this table and
+# the format exclude below to.
+[tool.ruff.lint.per-file-ignores]
+".config/agent/hooks/block_evasion.py" = ["B905"]
+".config/lefthook/scripts/checkpoint_publication.py" = ["C420"]
+
+[tool.ruff.format]
+exclude = [
+    ".config/agent/hooks/block_evasion.py",
+    ".config/lefthook/scripts/common.py",
+]
