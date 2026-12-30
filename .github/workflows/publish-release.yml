@@ -14,10 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  # GITHUB_TOKEN is scoped to this repository and cannot dispatch to cordanaLLM/imago, so
-  # there is no fallback to it: without KERNEL_FORGE_TOKEN the run stops here, before
-  # anything is built, signed or published, and says so. The step sees only whether the
-  # secret is set, never its value; the dispatch step below is the one place that reads it.
+  # GITHUB_TOKEN is scoped to this repository and cannot dispatch to tekmora/imago, so there is
+  # no fallback to it. The preflight mints the release app token the dispatch needs, limited to
+  # imago: a missing credential, installation or permission stops the run here, before anything
+  # is built, signed or published. The token is revoked when the job ends; publish mints its own.
   preflight:
     name: Preflight Token Check
     runs-on: ubuntu-24.04
@@ -25,17 +25,27 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Require KERNEL_FORGE_TOKEN for the Downstream Dispatch
+      - name: Require the Release App Credentials
         env:
-          KERNEL_FORGE_TOKEN_SET: ${{ secrets.KERNEL_FORGE_TOKEN != '' }}
+          CLIENT_ID_SET: ${{ vars.RELEASE_APP_CLIENT_ID != '' }}
+          PRIVATE_KEY_SET: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
-          if [[ "${KERNEL_FORGE_TOKEN_SET}" != "true" ]]; then
-            message="KERNEL_FORGE_TOKEN is not set. The downstream dispatch needs a token that may send"
-            message+=" repository_dispatch events to the downstream repository; GITHUB_TOKEN cannot reach it."
-            echo "::error title=Missing secret KERNEL_FORGE_TOKEN::${message}" >&2
+          if [[ "${CLIENT_ID_SET}" != "true" || "${PRIVATE_KEY_SET}" != "true" ]]; then
+            message="RELEASE_APP_CLIENT_ID (variable) and RELEASE_APP_PRIVATE_KEY (secret) must both be set;"
+            message+=" the downstream dispatch needs an app token, GITHUB_TOKEN cannot reach imago."
+            echo "::error title=Missing release app credentials::${message}" >&2
             exit 1
           fi
+
+      - name: Create Dispatch App Token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: tekmora
+          repositories: imago
+          permission-contents: write
 
   build:
     name: Reusable Release Build
@@ -63,6 +73,17 @@ jobs:
           name: ${{ needs.build.outputs.artifact-name }}
           path: output
 
+      # Before the release is published: a refused token must not leave a release imago never hears of.
+      - name: Create Dispatch App Token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: dispatch-token
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: tekmora
+          repositories: imago
+          permission-contents: write
+
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -86,8 +107,8 @@ jobs:
       - name: Dispatch Downstream Notification to imago
         uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
         with:
-          token: ${{ secrets.KERNEL_FORGE_TOKEN }}
-          repository: cordanaLLM/imago
+          token: ${{ steps.dispatch-token.outputs.token }}
+          repository: tekmora/imago
           event-type: kernel_release_published
           client-payload: >-
             {"stream": "${{ needs.build.outputs.stream }}", "version": "${{ needs.build.outputs.release_version }}", "tag": "${{ needs.build.outputs.release_tag }}"}
