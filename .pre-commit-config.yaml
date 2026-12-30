@@ -31,7 +31,7 @@ repos:
     rev: v3.10.0-2
     hooks:
       - id: shfmt-src
-        args: ["-w", "-i", "2", "-ci"]
+        args: ["-w", "-i", "2", "-bn", "-ci"]
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.10.0.1
