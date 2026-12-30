@@ -636,9 +636,9 @@ def _sourcery_quota_check(**overrides: object) -> dict:
         "output": {
             "title": "⏭️ Skipped",
             "summary": (
-                "## Sourcery review\n\n"
-                "You've used all 10,000 of your free open source reviewed lines for this month.\n"
-                "Please upgrade your plan or wait until next month."
+                "Sorry @example, Sourcery didn't review this pull request. "
+                "You've used all 10,000 of your free open source reviewed lines for this month.\n\n"
+                "If you need more lines, choose a plan."
             ),
         },
     }
@@ -1017,7 +1017,7 @@ RAW_CHECK_RUNS_API_PAGE = {
             "output": {
                 "title": "⏭️ Skipped",
                 "summary": (
-                    "## Quota reached\n\n"
+                    "Sorry @example, Sourcery didn't review this pull request. "
                     "You've used all 10,000 of your free open source reviewed lines "
                     "for this month.\n"
                     "See billing settings."
@@ -1283,6 +1283,32 @@ def test_fetch_preserves_active_failure_until_superseded_suites_are_removed(monk
     )
     assert state == "failure"
     assert "tests: failure" in reason
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        pytest.param(gate.SOURCERY_QUOTA_SUMMARY, id="bare-sentence"),
+        pytest.param(f"## Sourcery review\n\n{gate.SOURCERY_QUOTA_SUMMARY}", id="review-heading"),
+        pytest.param(f"## Quota reached\n\n{gate.SOURCERY_QUOTA_SUMMARY}", id="quota-heading"),
+        pytest.param(f"Quota notice:\n{gate.SOURCERY_QUOTA_SUMMARY}", id="notice-heading"),
+        pytest.param(
+            "Sorry @example, your pull request changes 3,041 lines, "
+            "which is over the Open Source limit of 2,500 lines.",
+            id="line-limit",
+        ),
+        pytest.param(
+            "Sorry @example, this account has used its review budget of "
+            "2,500,000 diff characters for the last 7 days.",
+            id="weekly-budget",
+        ),
+    ],
+)
+def test_other_sourcery_skip_reasons_fail(summary):
+    """Only the monthly quota reason passes; the last two are reasons Sourcery really gave."""
+    item = _sourcery_quota_check()
+    item["output"]["summary"] = summary
+    assert not gate.is_quota_limited(item)
 
 
 def test_sourcery_quota_sentence_must_be_the_reported_reason():

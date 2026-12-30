@@ -243,9 +243,6 @@ def _first_line(text: str) -> str:
 
 def sourcery_quota_reason(summary: str) -> bool:
     """Match the reported skip reason, never a quote in a later explanation."""
-    for heading in ("## Sourcery review\n\n", "## Quota reached\n\n", "Quota notice:\n"):
-        if summary.startswith(heading):
-            return _first_line(summary[len(heading) :]) == SOURCERY_QUOTA_SUMMARY
     reason = _first_line(summary)
     prefix = r"Sorry @[A-Za-z0-9_-]+, Sourcery didn't review this pull request\. "
     return bool(re.fullmatch(prefix + re.escape(SOURCERY_QUOTA_SUMMARY), reason))
