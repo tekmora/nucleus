@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MKDOCS = shutil.which("mkdocs")
@@ -52,7 +53,10 @@ def docs_tree(tmp_path):
         pytest.fail("mkdocs missing: pip install --require-hashes -r requirements-test.txt")
     root = tmp_path / "nucleus"
     listed = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "ls-files", "-z"], capture_output=True, check=True
+        ["git", "-C", str(REPO_ROOT), "ls-files", "-z"],
+        capture_output=True,
+        check=True,
+        timeout=CLI_TIMEOUT,
     ).stdout.split(b"\0")
     for name in filter(None, listed):
         source = REPO_ROOT / name.decode()
@@ -70,6 +74,7 @@ def _build(root: Path) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 

@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 INSTALLER = REPO_ROOT / "scripts" / "install-build-toolchain.sh"
@@ -49,6 +50,7 @@ def _run_installer(
         capture_output=True,
         text=True,
         check=check,
+        timeout=CLI_TIMEOUT,
     )
 
 

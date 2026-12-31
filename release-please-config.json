@@ -3,6 +3,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
+      "component": "nucleus",
       "package-name": "nucleus",
       "changelog-path": "CHANGELOG.md",
       "bump-minor-pre-major": true,

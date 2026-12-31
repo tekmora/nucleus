@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  # GITHUB_TOKEN is scoped to this repository and cannot dispatch to cordanaLLM/imago, so
+  # GITHUB_TOKEN is scoped to this repository and cannot dispatch to tekmora/imago, so
   # there is no fallback to it: without KERNEL_FORGE_TOKEN the run stops here, before
   # anything is built, signed or published, and says so. The step sees only whether the
   # secret is set, never its value; the dispatch step below is the one place that reads it.
@@ -52,6 +52,8 @@ jobs:
   publish:
     name: Publish Kernel Release & Notify Downstream
     needs: build
+    # Dispatches must respect the same tag boundary as pushes. Tool releases use nucleus-v*.
+    if: startsWith(needs.build.outputs.release_tag, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -87,7 +89,7 @@ jobs:
         uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
         with:
           token: ${{ secrets.KERNEL_FORGE_TOKEN }}
-          repository: cordanaLLM/imago
+          repository: tekmora/imago
           event-type: kernel_release_published
           client-payload: >-
             {"stream": "${{ needs.build.outputs.stream }}", "version": "${{ needs.build.outputs.release_version }}", "tag": "${{ needs.build.outputs.release_tag }}"}

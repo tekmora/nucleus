@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "boot_smoke.py"
@@ -134,6 +135,7 @@ def _cli(tmp_path: Path, stub: Path, *extra: str):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -181,6 +183,7 @@ def test_the_smoke_test_refuses_an_empty_kernel_image(tmp_path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert result.returncode == 2
     assert "is not a kernel image" in result.stderr
@@ -233,6 +236,7 @@ def _cli_compiling(tmp_path: Path, *extra: str, env: dict[str, str] | None = Non
         text=True,
         check=False,
         env={"PATH": "/usr/bin:/bin", **(env or {})},
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -434,6 +438,7 @@ def test_fake_qemu_missing_init_line_fails_verdict_on_arch(tmp_path, arch):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 1
     assert "init never printed" in res.stderr
@@ -480,6 +485,7 @@ def test_toolchain_installs_the_package_that_ships_the_arch_qemu(tmp_path, arch)
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert result.returncode == 0, result.stderr
     installed = log.read_text().split("install", 1)[1].split()
@@ -506,6 +512,7 @@ def test_write_initramfs_writes_newc_cpio_archive(tmp_path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert result.returncode == 0, result.stderr
     assert out.is_file()
@@ -534,6 +541,7 @@ def test_write_initramfs_refuses_existing_path(tmp_path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert result.returncode != 0
     assert "refus" in result.stderr.lower() or "exist" in result.stderr.lower()
@@ -697,6 +705,7 @@ def test_cli_module_on_arm64_exits_2():
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 2
     assert "only supported on --arch=x86_64" in res.stderr
@@ -871,6 +880,7 @@ def test_cli_scheduler_on_arm64_exits_2(flag):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 2
     assert "only supported on --arch=x86_64" in res.stderr
@@ -923,6 +933,7 @@ def _run_build_sched(args: list[str], env: dict[str, str] | None = None):
         text=True,
         check=False,
         env=env,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -1048,7 +1059,7 @@ def test_build_sched_ext_scheduler_refuses_missing_tool(tmp_path):
     empty_bin = tmp_path / "empty-bin"
     empty_bin.mkdir()
     for tool in ("dirname", "pwd"):
-        real = subprocess.check_output(["which", tool], text=True).strip()
+        real = subprocess.check_output(["which", tool], text=True, timeout=CLI_TIMEOUT).strip()
         (empty_bin / tool).symlink_to(real)
     res = _run_build_sched(
         [f"--source-tree={tree}", f"--vmlinux={vmlinux}", f"--output={output}"],
@@ -1057,3 +1068,8 @@ def test_build_sched_ext_scheduler_refuses_missing_tool(tmp_path):
     assert res.returncode == 1
     assert "is required to build scx_simple and is not installed" in res.stderr
     assert not output.exists()
+
+
+def test_smoke_init_compiler_timeout_is_refused(stalled_command, tmp_path):
+    with pytest.raises(boot_smoke.SmokeError, match="timed out building"):
+        boot_smoke.build_init(sys.executable, tmp_path)

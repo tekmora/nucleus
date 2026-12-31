@@ -6,12 +6,15 @@ list, the list must cover every line of kconfig/k8s-node.config, and each way a 
 or the list can be wrong must be refused.
 """
 
+import dataclasses
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 KCONFIG = REPO_ROOT / "kconfig"
@@ -43,6 +46,7 @@ def _run(config: Path, stream: str, arch: str, required: Path = REQUIRED):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -244,3 +248,89 @@ def test_merge_config_runs_the_check_after_the_survival_check():
     required = script.index("python3 scripts/check_required_config.py --config")
     copy = script.index('cp "${BUILD_DIR}/.config" "${OUTPUT_FILE}"')
     assert survival < required < copy
+
+
+def test_documented_configuration_claims_are_listed():
+    """Documented configuration claims are listed in required-config.json with their symbols."""
+    claims = {c.ident: c for c in crc.load_claims(REQUIRED)}
+    for ident in ("mq-deadline", "nvme-tcp", "bbr", "bbr3", "sched-ext", "realtime"):
+        assert ident in claims, f"claim {ident} is missing from {REQUIRED}"
+    realtime = claims["realtime"]
+    assert "CONFIG_HZ_1000" in realtime.symbols
+    assert "CONFIG_PREEMPT_RT" in realtime.symbols
+    assert realtime.symbols["CONFIG_HZ_1000"] == "y"
+    assert realtime.symbols["CONFIG_PREEMPT_RT"] == "y"
+    everywhere = tuple(VERSIONS["architectures"])
+    for name in ("bbr", "mq-deadline", "nvme-tcp"):
+        assert claims[name].streams == tuple(VERSIONS["streams"]), name
+    deadline, nvme = claims["mq-deadline"], claims["nvme-tcp"]
+    assert deadline.symbols == {"CONFIG_MQ_IOSCHED_DEADLINE": "y"}
+    assert deadline.architectures == everywhere
+    assert nvme.symbols == {"CONFIG_NVME_TCP": "built"}
+    assert nvme.architectures == ("x86_64", "arm64")
+    assert claims["bbr"].symbols == {"CONFIG_TCP_CONG_BBR": "y", "CONFIG_DEFAULT_BBR": "y"}
+
+
+def _states(line, ident):
+    """Whether one line carries every part of a claim id as a whole word."""
+    words = set(re.findall(r"[a-z0-9]+", line.lower()))
+    return words.issuperset(ident.split("-"))
+
+
+def _unmentioned(claims):
+    """The (claim id, document) pairs where no line of a cited document states the claim."""
+    found = []
+    for claim in claims:
+        for name in re.findall(r"[\w./-]+\.md", claim.text, re.IGNORECASE):
+            lines = (REPO_ROOT / name).read_text(encoding="utf-8").splitlines()
+            if not any(_states(line, claim.ident) for line in lines):
+                found.append((claim.ident, name))
+    return found
+
+
+def test_a_claim_cites_only_documents_that_mention_it():
+    """A failure prints the claim text, so every document it cites must carry the claim."""
+    claims = crc.load_claims(REQUIRED)
+    assert any(".md" in claim.text for claim in claims)
+    assert _unmentioned(claims) == []
+
+
+def test_a_claim_citing_a_silent_document_is_found():
+    """Planted: README.md does not name mq-deadline, so citing it is reported."""
+    deadline = next(c for c in crc.load_claims(REQUIRED) if c.ident == "mq-deadline")
+    planted = dataclasses.replace(deadline, text="mq-deadline I/O scheduler (README.md)")
+    assert _unmentioned([planted]) == [("mq-deadline", "README.md")]
+
+
+@pytest.mark.parametrize(
+    ("line", "ident", "stated"),
+    [
+        ("| `nvme-tcp` | all |", "nvme-tcp", True),
+        ("AMD Radeon for ROCm", "amd-rocm", True),
+        ("NVMe over PCIe only", "nvme-tcp", False),
+        ("the `tcp_bbr3` module", "bbr", False),
+        ("the next schedule", "sched-ext", False),
+    ],
+)
+def test_a_line_states_a_claim_only_with_every_whole_word(line, ident, stated):
+    assert _states(line, ident) is stated
+
+
+def test_docs_make_no_latency_promise():
+    """Documentation files make no unverified latency, jitter, or performance promises."""
+    forbidden = (
+        "low-jitter",
+        "deterministic low-latency",
+        "nvme-of tcp optimizations",
+        "high-performance bare-metal",
+        "threaded irqs",
+    )
+    doc_files = [
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "docs" / "index.md",
+        REPO_ROOT / "docs" / "streams.md",
+    ]
+    for path in doc_files:
+        text = path.read_text(encoding="utf-8").lower()
+        for phrase in forbidden:
+            assert phrase not in text, f"{path.name} contains forbidden phrase {phrase!r}"

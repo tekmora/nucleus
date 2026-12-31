@@ -1,11 +1,11 @@
 # Copyright 2026 The Lusoris Authors
 # SPDX-License-Identifier: EUPL-1.2
-"""Repository, site and registry identities name cordanaLLM/nucleus.
+"""Repository, site and registry identities match current canonical owners.
 
-The repository moved from the maintainer's user account to the cordanaLLM
-organization. A tracked file that still names the old repository, site or
-registry sends the first build or publish that follows it to the wrong
-identity (issue #28). ADR-0006 decides the registry path.
+The repository moved from the maintainer's user account to cordanaLLM and then
+to tekmora/nucleus (site https://tekmora.github.io/nucleus/). ADR-0006 continues
+to govern the OCI registry namespace and builder image source label until a
+superseding ADR updates them.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 import subprocess
 from pathlib import Path
+
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -48,8 +50,10 @@ HISTORICAL_MENTIONS = {
 # fixed count would fail the release pull request that adds such an entry.
 UNSCANNED = frozenset({"CHANGELOG.md"})
 
-SITE_URL = "https://cordanallm.github.io/nucleus/"
-REPOSITORY_URL = "https://github.com/cordanaLLM/nucleus"
+SITE_URL = "https://tekmora.github.io/nucleus/"
+REPOSITORY_URL = "https://github.com/tekmora/nucleus"
+REPOSITORY_NAME = "tekmora/nucleus"
+ADR0006_OCI_SOURCE_URL = "https://github.com/cordanaLLM/nucleus"
 
 
 # Each identity-bearing setting: its file, a label, a pattern capturing every
@@ -60,12 +64,12 @@ REPOSITORY_URL = "https://github.com/cordanaLLM/nucleus"
 CANONICAL_VALUES = (
     ("mkdocs.yml", "site_url", r"^site_url:\s*[\"']?([^\"'\s]+)", SITE_URL),
     ("mkdocs.yml", "repo_url", r"^repo_url:\s*[\"']?([^\"'\s]+)", REPOSITORY_URL),
-    ("mkdocs.yml", "repo_name", r"^repo_name:\s*[\"']?([^\"'\s]+)", "cordanaLLM/nucleus"),
+    ("mkdocs.yml", "repo_name", r"^repo_name:\s*[\"']?([^\"'\s]+)", REPOSITORY_NAME),
     (
         "docker/Dockerfile.builder",
         "org.opencontainers.image.source",
         r"org\.opencontainers\.image\.source=[\"']?([^\"'\s]+)",
-        REPOSITORY_URL,
+        ADR0006_OCI_SOURCE_URL,
     ),
     (
         "docs/packaging.md",
@@ -89,6 +93,7 @@ def _tracked_files() -> list[str]:
         cwd=REPO_ROOT,
         capture_output=True,
         check=True,
+        timeout=CLI_TIMEOUT,
     )
     return [name for name in result.stdout.decode("utf-8").split("\0") if name]
 
@@ -121,12 +126,60 @@ def test_no_pre_move_identity_in_tracked_files() -> None:
     assert not violations, "Pre-move identities found:\n" + "\n".join(violations)
 
 
-def test_identity_bearing_files_name_the_canonical_identity() -> None:
-    """Each identity-bearing setting holds the canonical value and no other."""
+def canonical_identity_mismatches(texts: dict[str, str]) -> list[str]:
+    """Compare identity-bearing file texts against CANONICAL_VALUES."""
     mismatches = []
     for name, label, pattern, expected in CANONICAL_VALUES:
-        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        text = texts.get(name, "")
         found = sorted(set(re.findall(pattern, text, re.MULTILINE)))
         if found != [expected]:
             mismatches.append(f"{name} ({label}): found {found}, expected [{expected!r}]")
+    return mismatches
+
+
+def test_identity_bearing_files_name_the_canonical_identity() -> None:
+    """Each identity-bearing setting holds the canonical value and no other."""
+    unique_files = sorted({name for name, _, _, _ in CANONICAL_VALUES})
+    texts = {name: (REPO_ROOT / name).read_text(encoding="utf-8") for name in unique_files}
+    mismatches = canonical_identity_mismatches(texts)
     assert not mismatches, "Identity settings differ:\n" + "\n".join(mismatches)
+
+
+def test_canonical_identity_refuses_stale_or_duplicate_mkdocs_metadata() -> None:
+    """Planted stale or duplicate mkdocs.yml identity settings are refused."""
+    valid_texts = {
+        "mkdocs.yml": (
+            f"site_url: {SITE_URL}\nrepo_url: {REPOSITORY_URL}\nrepo_name: {REPOSITORY_NAME}\n"
+        ),
+        "docker/Dockerfile.builder": f'LABEL org.opencontainers.image.source="{ADR0006_OCI_SOURCE_URL}"\n',
+        "docs/packaging.md": "oras push ghcr.io/cordanallm/nucleus/kernels/mainstream-x86_64:1\n",
+        "docs/adr/0006-oci-registry-namespace.md": (
+            "UKI OCI artifacts are published under `ghcr.io/cordanallm/nucleus/kernels`\n"
+        ),
+    }
+    valid_mismatches = canonical_identity_mismatches(valid_texts)
+    assert valid_mismatches == []
+
+    stale_mkdocs = {
+        **valid_texts,
+        "mkdocs.yml": (
+            "site_url: https://cordanallm.github.io/nucleus/\n"
+            "repo_url: https://github.com/cordanaLLM/nucleus\n"
+            "repo_name: cordanaLLM/nucleus\n"
+        ),
+    }
+    stale_mismatches = canonical_identity_mismatches(stale_mkdocs)
+    assert len(stale_mismatches) == 3
+
+    duplicate_site = {
+        **valid_texts,
+        "mkdocs.yml": (
+            f"site_url: {SITE_URL}\n"
+            "site_url: https://cordanallm.github.io/nucleus/\n"
+            f"repo_url: {REPOSITORY_URL}\n"
+            f"repo_name: {REPOSITORY_NAME}\n"
+        ),
+    }
+    dup_mismatches = canonical_identity_mismatches(duplicate_site)
+    assert len(dup_mismatches) == 1
+    assert "mkdocs.yml (site_url)" in dup_mismatches[0]

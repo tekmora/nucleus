@@ -1,6 +1,7 @@
 """Test suite for documentation portal integrity and mkdocs navigation."""
 
 import fnmatch
+import json
 import re
 from pathlib import Path
 
@@ -122,19 +123,33 @@ def _check_certificate_identity(
         f"Workflow file {expected_workflow_relpath} does not exist"
     )
 
+    signers = json.loads((REPO_ROOT / "release-signers.json").read_text(encoding="utf-8"))
+    assert Path(expected_workflow_relpath).name == signers["workflow"]
     for doc_name, doc_text in [("docs/install.md", install_content), ("README.md", readme_content)]:
-        id_match = re.search(
-            r"--certificate-identity\s+[\"']https://github\.com/[^/]+/[^/]+/([^@\"'\s]+)@refs/tags/<release-tag>[\"']",
-            doc_text,
-        )
-        assert id_match is not None, f"Certificate identity pattern missing in {doc_name}"
-        doc_workflow_path = id_match.group(1)
-        assert doc_workflow_path == expected_workflow_relpath, (
-            f"Certificate identity in {doc_name} names '{doc_workflow_path}', expected '{expected_workflow_relpath}'"
-        )
-        assert (REPO_ROOT / doc_workflow_path).exists(), (
-            f"Referenced workflow file {doc_workflow_path} in {doc_name} does not exist"
-        )
+        assert _signer_is_looked_up(doc_text), f"{doc_name} does not look the signer up"
+
+
+def _signer_is_looked_up(text: str) -> bool:
+    """Whether a page resolves the signer before cosign and never spells an identity out."""
+    lookup, command, rest = text.partition("cosign verify-blob")
+    resolved = re.search(
+        r'SIGNER="\$\(python3 scripts/release_signer_identity\.py --repo tekmora/nucleus --tag ',
+        lookup,
+    )
+    fixed = re.search(r"--certificate-identity[\s\\]+[\"']?https://", text)
+    given = re.match(r'[^`]*--certificate-identity "\$SIGNER"', rest)
+    return bool(command and resolved and given and not fixed)
+
+
+def test_a_page_with_a_fixed_signer_identity_is_refused():
+    """Planted: a spelled-out identity is wrong for most tags, so no page may carry one."""
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert _signer_is_looked_up(readme)
+    fixed = "https://github.com/tekmora/nucleus/.github/workflows/release-build.yml@refs/tags/<tag>"
+    assert not _signer_is_looked_up(readme.replace("$SIGNER", fixed))
+    assert not _signer_is_looked_up(readme.replace("release_signer_identity.py", "other.py"))
+    both = f'{readme}\ncosign verify-blob --certificate-identity "{fixed}"\n'
+    assert not _signer_is_looked_up(both)
 
 
 def _check_oidc_issuer(install_content: str, readme_content: str) -> None:
@@ -162,9 +177,24 @@ def _check_table_assets_match_publish_globs(workflow: dict, install_content: str
     ]
 
     table_assets = re.findall(r"^\|\s*`([^`]+)`\s*\|", install_content, re.MULTILINE)
-    assert len(table_assets) == 11, (
-        f"Expected 11 table assets in docs/install.md, found {len(table_assets)}: {table_assets}"
-    )
+    assert len(table_assets) == len(set(table_assets)), "Duplicate install asset"
+    # Two upload patterns expand to multiple files. A single match would
+    # hide a missing package or signature even with full pattern coverage.
+    groups = {
+        "*.deb": {
+            "linux-image-<kernelrelease>_<pkgversion>_amd64.deb",
+            "linux-headers-<kernelrelease>_<pkgversion>_amd64.deb",
+            "linux-libc-dev_<pkgversion>_amd64.deb",
+        },
+        "SHA256SUMS*": {"SHA256SUMS", "SHA256SUMS.bundle"},
+    }
+    for pattern in globs:
+        matches = set(fnmatch.filter(table_assets, pattern))
+        assert matches, f"Missing from docs/install.md: {pattern}"
+        if pattern in groups:
+            assert matches == groups[pattern], f"Incomplete asset group: {pattern}"
+        else:
+            assert len(matches) == 1, f"Unexpected asset group: {pattern}"
     for asset in table_assets:
         matched = any(fnmatch.fnmatch(asset, g) for g in globs)
         assert matched, (
@@ -357,7 +387,7 @@ def test_security_md_mirrored_in_community():
 
     norm_root = root_security.replace(
         "[`versions.json`](versions.json)",
-        "[`versions.json`](https://github.com/cordanaLLM/nucleus/blob/main/versions.json)",
+        "[`versions.json`](https://github.com/tekmora/nucleus/blob/main/versions.json)",
     )
     assert norm_root == comm_security, (
         "docs/community/security.md must mirror SECURITY.md (differing only in versions.json link form)"
@@ -391,3 +421,66 @@ def test_no_document_claims_an_apt_archive():
     assert apt_archive_claims(files) == []
     planted = {"docs/packaging.md": "Published to apt.example.com via reprepro."}
     assert apt_archive_claims(planted) == ["docs/packaging.md"]
+
+
+def test_published_uki_is_not_listed_as_missing():
+    """The release includes the UKI. Its Secure Boot signature is a separate limitation."""
+    guide = (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8")
+    (row,) = (line for line in guide.splitlines() if "-uki.efi` |" in line)
+    assert "no Secure Boot signature" in row
+    limitations = guide.split("## 5. Not Provided Today", 1)[1]
+    headings = re.findall(r"^- \*\*([^*]+)\*\*", limitations, re.MULTILINE)
+    assert "A Secure Boot signature" in headings
+    assert not any(
+        re.search(r"\b(?:UKI|Unified Kernel Image)\b", title, re.I) for title in headings
+    )
+
+
+def test_quickstart_prerequisites_and_signer_selection():
+    """Both entry points give the supported interpreter before the first command."""
+    for name in ("README.md", "docs/index.md"):
+        text = (REPO_ROOT / name).read_text()
+        before_clone, command, _ = text.partition("git clone")
+        assert command and re.search(r"\bGit\b", before_clone)
+        assert "Python 3.12 or newer" in before_clone
+    guide = (REPO_ROOT / "docs/index.md").read_text()
+    assert guide.index("python3 -m venv") < guide.index("python -m pip install --require-hashes")
+    security = (REPO_ROOT / "SECURITY.md").read_text()
+    assert "release_signer_identity.py --repo tekmora/nucleus" in security
+    assert "transfer.tags" in security
+    assert "gh attestation verify" in security
+
+
+def test_navigation_does_not_carry_the_previous_pages_heading():
+    """The Install link must not inherit an unrelated home page fragment."""
+    features = _load_mkdocs_config()["theme"]["features"]
+    assert not {"navigation.instant", "navigation.tracking"}.issubset(features)
+
+
+def _pinned_module_versions_in(text: str) -> list[str]:
+    """The module versions of versions.json that a text repeats."""
+    modules = json.loads((REPO_ROOT / "versions.json").read_text(encoding="utf-8"))["modules"]
+    versions = [entry["version"] for entry in modules.values()]
+    assert len(versions) >= 2
+    return [version for version in versions if version in text]
+
+
+def test_landing_pages_do_not_repeat_module_versions():
+    """A module bump changes versions.json only; the landing pages would go stale."""
+    for name in ("README.md", "docs/index.md"):
+        assert _pinned_module_versions_in((REPO_ROOT / name).read_text(encoding="utf-8")) == []
+    modules = json.loads((REPO_ROOT / "versions.json").read_text(encoding="utf-8"))["modules"]
+    planted = f"OpenZFS ({modules['openzfs']['version']})"
+    assert _pinned_module_versions_in(planted) == [modules["openzfs"]["version"]]
+
+
+def test_functional_references_name_the_current_owner():
+    """The former owner only resolves through a redirect, which a new repository would end."""
+    for name in (
+        "versions.json",
+        ".github/workflows/ci.yml",
+        ".github/workflows/publish-release.yml",
+        "scripts/notify_downstream.sh",
+        "scripts/package-uki.sh",
+    ):
+        assert "cordanaLLM/" not in (REPO_ROOT / name).read_text(encoding="utf-8"), name

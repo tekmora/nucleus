@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "lint-pins.sh"
@@ -67,7 +68,12 @@ def _run_fake(tmp_path: Path, findings: list[dict], rc: int) -> subprocess.Compl
         "FAKE_ZIZMOR_RC": str(rc),
     }
     return subprocess.run(
-        [str(SCRIPT), str(tmp_path)], capture_output=True, text=True, env=env, check=False
+        [str(SCRIPT), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -115,7 +121,9 @@ def _require_live() -> None:
 
 
 def _live(path: Path) -> tuple[int, set[str]]:
-    result = subprocess.run([str(SCRIPT), str(path)], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [str(SCRIPT), str(path)], capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT
+    )
     idents = set(re.findall(r":\d+: ([a-z-]+): ", result.stdout))
     return result.returncode, idents
 

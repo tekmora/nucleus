@@ -1,17 +1,17 @@
 # Contributing to nucleus
 
-> Authoritative contributor guidelines, quality gates, and pull request workflows for `cordanaLLM/nucleus`.
+> Authoritative contributor guidelines, quality gates, and pull request workflows for `tekmora/nucleus`.
 
 ---
 
 ## 1. Core Operating Principles
 
-Thank you for contributing to `cordanaLLM/nucleus`! We welcome contributions ranging from new hardware driver fragments and curated patch queues to cross-compilation enhancements and security hardening.
+Thank you for contributing to `tekmora/nucleus`! We welcome contributions ranging from new hardware driver fragments and curated patch queues to cross-compilation enhancements and security hardening.
 
 All contributions must honor the repository's foundational invariants:
 
 1. **Trunk-Based Development**: Direct commits to `main` are strictly prohibited. Always branch from `main` using short-lived branches (`feat/*`, `fix/*`, `chore/*`, `docs/*`).
-2. **Single Source of Truth (`versions.json`)**: Upstream tarball URLs, release tags, and supported architectures must originate exclusively from [`versions.json`](https://github.com/cordanaLLM/nucleus/blob/main/versions.json).
+2. **Single Source of Truth (`versions.json`)**: Upstream tarball URLs, release tags, and supported architectures must originate exclusively from [`versions.json`](https://github.com/tekmora/nucleus/blob/main/versions.json).
 3. **NASA/JPL Power of 10**: All shell build and automation functions must be $\le 60$ lines, enforce `set -euo pipefail`, check return codes, and pass `shellcheck` with zero warnings.
 4. **Docs & Code Synchrony**: Every user-discoverable change (new stream, configuration variable, or build script modification) must be reflected in documentation in the **exact same commit**.
 5. **Zero-Leak Invariant**: Never commit RFC 1918 private IP addresses (`10.x`, `192.168.x`, `172.16-31.x`) or local workstation home paths. Use standard placeholders (`192.0.2.x`, `kernel.example.com`, `/opt/lusoris/...`).
@@ -54,6 +54,10 @@ sequenceDiagram
    - Keep changes minimal, coherent, and isolated.
    - Do not reformat nearby files for aesthetic reasons alone.
 3. **Run local verification gates**:
+   Install `jq` before running the tests. The required-check tests use it to verify the
+   `gh api --jq` filters against recorded GitHub responses. On Debian or Ubuntu, run
+   `sudo apt-get install jq`. Confirm that `jq --version` works in your test shell.
+
    Install the test and documentation dependencies from the lock file, as CI does (Python 3.12):
 
    ```bash
@@ -79,11 +83,11 @@ sequenceDiagram
    ```
 
    `make lint` includes `make fmt-check`: `shfmt` and `ruff format` must report no change and
-   `ruff check` no finding (`make fmt` applies the formatting). Both tools come from the lock
+   `ruff check` no finding, over `scripts/`, `tests/`, `.agents/hooks-scripts/` and `.config/` (`make fmt` applies the formatting; the lefthook scripts are checked against Python 3.10, the floor `.config/lefthook/python.sh` accepts). Both tools come from the lock
    file. `make lint` also runs `make lint-spelling`: codespell, pinned in the same lock file, over
    every tracked file with the one configuration in `.codespellrc`, which names each word it
    ignores and why, and skips only the files `.config/lint-exceptions.yaml` names as dated
-   exceptions (a minified bundle, an upstream patch and the base64 praetor source chunks). `make audit` runs `scripts/audit-repository-health.sh`. Each of them fails, naming the
+   exceptions (a minified bundle, an upstream patch and the base64 praetor source chunks). Each such exception expires on its category's interval; `tests/test_lint_exceptions.py` fails on an expired one and, in the three days before, lists an `ExpiryNotice` in the pytest warnings summary of `make test`. `make audit` runs `scripts/audit-repository-health.sh`. Each of them fails, naming the
    tool, when a tool it needs is missing. `make docs-build` runs `mkdocs build --strict`, which
    fails on a broken link or any other warning. `ci.yml` runs all four on every pull request.
    When you add or bump an action pin under `.github/workflows/`, also run `make lint-pins`.

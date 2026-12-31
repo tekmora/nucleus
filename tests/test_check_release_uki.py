@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "check_release_uki.py"
@@ -28,7 +29,7 @@ def _run(release_dir: Path, stream: str, version: str, *extra: str) -> subproces
         f"--version={version}",
         *extra,
     ]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT)
 
 
 def test_positive_check_release_uki(tmp_path):
@@ -148,5 +149,6 @@ def test_usage_error(cmd_args):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert result.returncode == 2

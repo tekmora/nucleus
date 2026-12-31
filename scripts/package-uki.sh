@@ -108,14 +108,14 @@ ID=lusoris
 VERSION="${version}"
 VERSION_ID="${version}"
 PRETTY_NAME="Lusoris Linux Kernel ${version} (${STREAM})"
-HOME_URL="https://github.com/cordanaLLM/nucleus"
-SUPPORT_URL="https://github.com/cordanaLLM/nucleus/discussions"
-BUG_REPORT_URL="https://github.com/cordanaLLM/nucleus/issues"
+HOME_URL="https://github.com/tekmora/nucleus"
+SUPPORT_URL="https://github.com/tekmora/nucleus/discussions"
+BUG_REPORT_URL="https://github.com/tekmora/nucleus/issues"
 EOF
 
   cat <<'EOF' >"${staging_dir}/sbat.csv"
 sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md
-lusoris,1,Lusoris Linux,lusoris,1,https://github.com/cordanaLLM/nucleus
+lusoris,1,Lusoris Linux,lusoris,1,https://github.com/tekmora/nucleus
 EOF
 
   echo -n "${CMDLINE_ARG}" >"${staging_dir}/cmdline"

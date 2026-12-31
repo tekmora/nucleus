@@ -12,6 +12,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "check-openzfs-module.sh"
@@ -50,6 +51,7 @@ def _make_fake_headers_deb(out: Path, kr: str, version: str = "1.0.0") -> Path:
         ],
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     return deb_path
 
@@ -234,6 +236,7 @@ def test_check_openzfs_module_print_plan(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 0, f"--print-plan failed:\n{res.stdout}\n{res.stderr}"
     assert f"url: {OPENZFS['source']['url']}" in res.stdout
@@ -262,6 +265,7 @@ def test_check_openzfs_module_refuses_out_of_range(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0, "Expected out-of-range kernel to be refused"
     assert above in res.stderr
@@ -315,6 +319,7 @@ exit 0
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0, "Tampered sha256 must exit non-zero"
     assert "sha256" in res.stderr.lower(), f"Expected sha256 refusal in stderr:\n{res.stderr}"
@@ -350,6 +355,7 @@ def test_check_openzfs_module_resolves_a_relative_work_directory(tmp_path: Path)
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert f"==> Work directory {tmp_path / 'zfs-work-mainstream'}" in res.stdout, (
         res.stdout + res.stderr
@@ -430,6 +436,7 @@ def test_module_stream_matrix_positive(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 0, res.stderr
     out_text = gh_out.read_text(encoding="utf-8").strip()
@@ -457,6 +464,7 @@ def test_module_stream_matrix_negative_missing_module_refused(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "modules.nonexistent_module missing" in res.stderr
@@ -491,6 +499,7 @@ def test_module_stream_matrix_boundary_min_max_and_outside(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 0, res.stderr
     matrix = json.loads(gh_out.read_text(encoding="utf-8").strip().split("=", 1)[1])
@@ -517,6 +526,7 @@ def test_module_stream_matrix_refuses_more_streams_than_its_bound(tmp_path: Path
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "more than 32" in res.stderr
@@ -537,6 +547,7 @@ def _matrix_for_release_tag(tmp_path: Path, module: str, tag: str) -> subprocess
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 

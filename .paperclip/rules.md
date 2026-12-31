@@ -1,4 +1,4 @@
-# Paperclip Operating Rules (cordanaLLM/nucleus)
+# Paperclip Operating Rules (tekmora/nucleus)
 
 ## Operating Contract
 

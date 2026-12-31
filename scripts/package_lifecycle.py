@@ -91,7 +91,7 @@ def find_package_debs(release_dir: Path, kr: str) -> tuple[Path, Path]:
 
 def _run_cmd(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run an external command and return CompletedProcess, raising on failure."""
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     if res.returncode != 0:
         err_msg = res.stderr.strip() or res.stdout.strip()
         raise RuntimeError(f"command failed ({res.returncode}): {' '.join(cmd)}\n{err_msg}")
@@ -101,7 +101,7 @@ def _run_cmd(cmd: Sequence[str]) -> subprocess.CompletedProcess[str]:
 def verify_dpkg_status(pkg: str) -> None:
     """Verify that dpkg-query reports 'install ok installed' for package."""
     cmd = ["dpkg-query", "-W", "-f=${Status}", pkg]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if res.returncode != 0:
         raise RuntimeError(
             f"dpkg-query failed for {pkg} (exit {res.returncode}): {res.stderr.strip()}"

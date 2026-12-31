@@ -13,6 +13,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "check-nvidia-open-module.sh"
@@ -52,6 +53,7 @@ def _make_fake_headers_deb(out: Path, kr: str, version: str = "1.0.0") -> Path:
         ],
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     return deb_path
 
@@ -83,6 +85,7 @@ def _make_fake_non_headers_deb(
         ],
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     return deb_path
 
@@ -380,6 +383,7 @@ def test_check_nvidia_open_module_print_plan(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 0, f"--print-plan failed:\n{res.stdout}\n{res.stderr}"
     assert f"url: {NVIDIA_OPEN['source']['url']}" in res.stdout
@@ -411,6 +415,7 @@ def test_check_nvidia_open_module_refuses_tampered_sha256(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0, "Tampered sha256 must exit non-zero"
     assert "sha256" in res.stderr.lower(), f"Expected sha256 refusal in stderr:\n{res.stderr}"
@@ -431,6 +436,7 @@ def test_check_nvidia_open_module_refuses_missing_headers_deb(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "headers deb missing" in res.stderr.lower()
@@ -452,6 +458,7 @@ def test_check_nvidia_open_module_refuses_empty_headers_deb(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "headers deb empty" in res.stderr.lower()
@@ -472,6 +479,7 @@ def test_check_nvidia_open_module_refuses_unknown_kernel_release(tmp_path: Path)
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "kernel release unknown" in res.stderr.lower()
@@ -494,6 +502,7 @@ def test_check_nvidia_open_module_refuses_unknown_tag(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "unknown tag" in res.stderr.lower()
@@ -553,6 +562,7 @@ exit 0
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "nvidia-drm.ko" in res.stderr
@@ -617,6 +627,7 @@ exit 0
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "vermagic" in res.stderr.lower()
@@ -647,6 +658,7 @@ def test_check_nvidia_open_module_resolves_a_relative_work_directory(tmp_path: P
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert f"==> Work directory {tmp_path / 'nvidia-work-mainstream'}" in res.stdout
 
@@ -704,6 +716,7 @@ exit 0
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 0, f"Happy path build failed:\n{res.stdout}\n{res.stderr}"
     for module in ("nvidia", "nvidia-uvm", "nvidia-modeset", "nvidia-drm"):

@@ -13,6 +13,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from process_deadlines import CLI_TIMEOUT
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "refuse_existing_release.sh"
 TEST_REPO = "cordanaLLM/nucleus"
@@ -58,6 +60,7 @@ def _run_script(
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     return result, log_file
 

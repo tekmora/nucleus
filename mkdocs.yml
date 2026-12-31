@@ -1,13 +1,16 @@
+---
 site_name: nucleus
-site_description: High-performance, hardened, hardware-accelerated Linux kernel compilation and packaging factory
-site_url: https://cordanallm.github.io/nucleus/
-repo_url: https://github.com/cordanaLLM/nucleus
-repo_name: cordanaLLM/nucleus
+site_description: Build hardened Linux kernels for x86_64, arm64 and riscv64. Verify x86_64 Debian packages and Unified Kernel Images with signed checksums.
+site_url: https://tekmora.github.io/nucleus/
+repo_url: https://github.com/tekmora/nucleus
+repo_name: tekmora/nucleus
 edit_uri: edit/main/docs/
 copyright: "Copyright &copy; 2026 The Lusoris Authors — EUPL-1.2, documentation text CC BY-SA 4.0"
 
 theme:
   name: material
+  logo: assets/brand/logo.png
+  favicon: assets/brand/logo.png
   language: en
   palette:
     - scheme: slate
@@ -24,7 +27,6 @@ theme:
         name: Switch to dark mode
   features:
     - navigation.instant
-    - navigation.tracking
     - navigation.tabs
     - navigation.sections
     - navigation.top
@@ -54,24 +56,26 @@ markdown_extensions:
       permalink: true
 
 nav:
-  - Home: index.md
-  - Principles & Architecture: principles.md
-  - Onboarding & Operations: onboarding.md
-  - Kernel Streams & Matrix: streams.md
-  - Curated Patch Queues: patches.md
-  - Packaging & Delivery: packaging.md
-  - Verify & Install: install.md
-  - Repository Governance: repository-governance.md
-  - Hardware Acceleration:
+  - Getting Started:
+      - Overview: index.md
+      - Verify & Install a Release: install.md
+      - Build & Contributor Runbook: onboarding.md
+  - Build & Packaging:
+      - Kernel Streams & Config: streams.md
+      - Curated Patch Queue: patches.md
+      - Packaging & Delivery: packaging.md
+      - Principles & Contracts: principles.md
+      - Kernel Builds and Artifact Checks: forge-state.md
+  - Hardware:
       - Multi-Architecture Strategy: hardware/architectures.md
       - AMD ROCm 10 & Mesa RADV: hardware/amd-rocm.md
       - Intel Battlemage Xe2: hardware/intel-xe2.md
       - NVIDIA Blackwell & CUDA: hardware/nvidia-blackwell.md
-  - Security & Hardening:
+  - Security:
       - KSPP Baseline: security/kspp-baseline.md
       - CIS Linux L2 Compliance: security/cis-l2.md
       - eBPF & sched-ext Containment: security/ebpf-sched-ext.md
-  - Architectural Decision Records:
+  - Decisions:
       - ADR Overview: adr/README.md
       - ADR-0001 Declarative Version Manifest: adr/0001-declarative-kernel-manifest.md
       - ADR-0002 Modular KConfig Architecture: adr/0002-modular-kconfig-architecture.md
@@ -89,8 +93,9 @@ nav:
       - ADR-0014 GitHub Release Assets as the Debian Channel: adr/0014-github-release-assets-as-the-debian-channel.md
       - ADR-0015 Module ABI from the Build Record: adr/0015-module-abi-from-the-build-record.md
       - ADR-0016 Module Signing After the Build: adr/0016-module-signing-after-the-build.md
-  - Community:
-      - Code of Conduct: community/code-of-conduct.md
+  - Project:
+      - Repository Governance: repository-governance.md
       - Contributing: community/contributing.md
-      - Governance: community/governance.md
-      - Security: community/security.md
+      - Project Governance: community/governance.md
+      - Security Policy: community/security.md
+      - Code of Conduct: community/code-of-conduct.md

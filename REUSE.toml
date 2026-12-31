@@ -98,3 +98,10 @@ path = ["tools/figures/third_party/interfig/upstream/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2025 Vectorize AI, Inc."
 SPDX-License-Identifier = "MIT"
+
+# Artwork rendered by https://github.com/plurano/lineamentum
+[[annotations]]
+path = ["docs/assets/brand/*.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The Lusoris Authors"
+SPDX-License-Identifier = "EUPL-1.2"
