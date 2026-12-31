@@ -440,7 +440,8 @@ Pass it to the Makefile targets as `PRAETORCTL=<bin dir>/praetorctl`.
    `governance-check` refuses a praetor checkout whose `HEAD` is not `PRAETOR_REF`; it
    cannot tell which commit your `praetorctl` was built from, so build it at the pin.
 
-A pin whose catalog and lock did not move needs steps 4 to 6 only.
+A pin whose catalog and lock did not move needs the Markdown dependency check of step 3 and
+steps 4 to 6: the catalog digest does not cover those two files.
 
 ## 6. What praetor does not enforce here yet
 
