@@ -402,12 +402,14 @@ pin either; `PRAETOR_REF` does.
 
 ### Building praetorctl at the pin
 
-The CI job builds with these flags; build the same way locally:
+The CI job builds with these flags; build the same way locally. Clone praetor outside this
+repository: step 6 below runs an adoption plan, which refuses a repository that contains
+another one.
 
 ```bash
-git clone https://github.com/cordanaLLM/praetor.git praetor-src
-git -C praetor-src checkout <PRAETOR_REF>
-cd praetor-src
+git clone https://github.com/cordanaLLM/praetor.git <praetor checkout>
+git -C <praetor checkout> checkout <PRAETOR_REF>
+cd <praetor checkout>
 GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly go mod download
 GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly go mod verify
 GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly \
