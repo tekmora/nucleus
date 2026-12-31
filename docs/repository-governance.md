@@ -404,16 +404,18 @@ pin either; `PRAETOR_REF` does.
 
 The CI job builds with these flags; build the same way locally. Clone praetor outside this
 repository: step 6 below runs an adoption plan, which refuses a repository that contains
-another one.
+another one. Use absolute paths for both placeholders. The parentheses keep your shell in
+this repository, where the steps below run.
 
 ```bash
 git clone https://github.com/cordanaLLM/praetor.git <praetor checkout>
 git -C <praetor checkout> checkout <PRAETOR_REF>
-cd <praetor checkout>
-GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly go mod download
-GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly go mod verify
-GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly \
-  go build -trimpath -buildvcs=false -o <bin dir>/praetorctl ./cmd/standardsctl
+(
+  cd <praetor checkout> || exit
+  export GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly
+  go mod download && go mod verify &&
+    go build -trimpath -buildvcs=false -o <bin dir>/praetorctl ./cmd/standardsctl
+)
 ```
 
 Pass it to the Makefile targets as `PRAETORCTL=<bin dir>/praetorctl`.
