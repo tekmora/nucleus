@@ -382,9 +382,12 @@ out at that commit, builds `praetorctl` from it and runs:
    review mode, signature, history and check rules). This step runs locally, without
    `--remote`, and writes only `.config/labels.yaml` into the CI workspace. A missing lock, a
    removed review-mode override, a changed review mode or an edited approval count fails it.
-3. `praetorctl plan`: the vendored catalog matches `.standards.lock`, and the effective policy
+3. `scripts/check_engine_files.py`: the hook files are the ones the pinned praetor writes. The
+   job first moves the praetor checkout out of the workspace, because `praetorctl adopt`
+   refuses a repository that holds another checkout.
+4. `praetorctl plan`: the vendored catalog matches `.standards.lock`, and the effective policy
    resolves from it alone.
-4. `praetorctl compile-context --verify`: the six compiled agent context files match
+5. `praetorctl compile-context --verify`: the six compiled agent context files match
    `AGENTS.md`, and `AGENTS.md` and every `.agents/skills/*/SKILL.md` pass praetor's caveman
    lint. The human-authored part of `AGENTS.md` sits between `<!-- caveman:off -->` and
    `<!-- caveman:on -->`, the exemption praetor documents for text that must stay in full
