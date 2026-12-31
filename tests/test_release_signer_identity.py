@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "release_signer_identity.py"
@@ -51,6 +52,7 @@ def test_legacy_tag_resolves_to_legacy_workflow():
             capture_output=True,
             text=True,
             check=True,
+            timeout=CLI_TIMEOUT,
         )
         expected = (
             f"https://github.com/{REPO}/.github/workflows/publish-release.yml@refs/tags/{tag}"
@@ -65,6 +67,7 @@ def test_new_tag_resolves_to_new_workflow():
         capture_output=True,
         text=True,
         check=True,
+        timeout=CLI_TIMEOUT,
     )
     expected = f"https://github.com/{REPO}/.github/workflows/release-build.yml@refs/tags/{NEW_TAG}"
     assert res.stdout.strip() == expected
@@ -88,6 +91,7 @@ def test_malformed_tag_refused(invalid_tag: str):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "malformed kernel release tag" in res.stderr
@@ -109,6 +113,7 @@ def test_malformed_repo_refused(invalid_repo: str):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "malformed repository identifier" in res.stderr
@@ -132,6 +137,7 @@ def test_duplicate_json_key_refused(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "duplicate key in JSON" in res.stderr
@@ -155,6 +161,7 @@ def test_unknown_json_key_refused(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "unknown keys in release signers config" in res.stderr
@@ -215,6 +222,7 @@ def test_verify_release_rejects_legacy_tag_with_new_identity(tmp_path: Path):
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 1
     assert "manifest provenance.signer_identity is not" in res.stderr
@@ -249,6 +257,7 @@ def test_verify_release_rejects_new_tag_with_legacy_identity(tmp_path: Path):
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 1
     assert "manifest provenance.signer_identity is not" in res.stderr
@@ -278,3 +287,66 @@ def test_release_build_workflow_attestation_and_caller_permissions():
     assert publish_job["permissions"] == {"contents": "write"}
     assert "id-token" not in publish_job["permissions"]
     assert "attestations" not in publish_job["permissions"]
+
+
+@pytest.mark.parametrize(
+    ("repository", "tag", "signer"),
+    [
+        ("tekmora/nucleus", LEGACY_TAG, REPO),
+        ("tekmora/nucleus", "v7.2.11-mainstream-lusoris1", REPO),
+        ("tekmora/nucleus", "v7.2.11-mainstream-lusoris2", "tekmora/nucleus"),
+        ("example/nucleus", LEGACY_TAG, "example/nucleus"),
+    ],
+)
+def test_transfer_keeps_original_signer_only_for_recorded_tags(repository, tag, signer):
+    """The owner of a download need not have signed it, and forks keep their own identities."""
+    result = subprocess.run(
+        ["python3", str(SCRIPT), "--repo", repository, "--tag", tag],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    workflow = "publish-release.yml" if tag == LEGACY_TAG else "release-build.yml"
+    assert (
+        result.stdout.strip()
+        == f"https://github.com/{signer}/.github/workflows/{workflow}@refs/tags/{tag}"
+    )
+
+
+@pytest.mark.parametrize("tag", [LEGACY_TAG, NEW_TAG])
+def test_custom_v1_policy_without_transfer_preserves_supplied_owner(tmp_path, tag):
+    """The original v1 format predates repository transfers."""
+    config = json.loads(RELEASE_SIGNERS_JSON.read_text())
+    del config["transfer"]
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps(config))
+    result = subprocess.run(
+        ["python3", str(SCRIPT), "--data", str(policy), "--repo", "example/fork", "--tag", tag],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    workflow = "publish-release.yml" if tag == LEGACY_TAG else "release-build.yml"
+    assert (
+        result.stdout.strip()
+        == f"https://github.com/example/fork/.github/workflows/{workflow}@refs/tags/{tag}"
+    )
+
+
+@pytest.mark.parametrize("transfer", [None, {}, {"repository": "example/fork"}])
+def test_invalid_transfer_is_not_an_absent_transfer(tmp_path, transfer):
+    """A malformed policy must not silently select the current owner."""
+    config = json.loads(RELEASE_SIGNERS_JSON.read_text())
+    config["transfer"] = transfer
+    policy = tmp_path / "policy.json"
+    policy.write_text(json.dumps(config))
+    result = subprocess.run(
+        ["python3", str(SCRIPT), "--data", str(policy), "--repo", "example/fork", "--tag", NEW_TAG],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert "invalid transfer record" in result.stderr

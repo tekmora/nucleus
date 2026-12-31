@@ -62,6 +62,7 @@ nav:
   - Packaging & Delivery: packaging.md
   - Verify & Install: install.md
   - Repository Governance: repository-governance.md
+  - Kernel Builds and Artifact Checks: forge-state.md
   - Hardware Acceleration:
       - Multi-Architecture Strategy: hardware/architectures.md
       - AMD ROCm 10 & Mesa RADV: hardware/amd-rocm.md

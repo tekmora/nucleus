@@ -22,6 +22,7 @@ from pathlib import Path
 
 import jsonschema
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "kernel-requirement"
@@ -204,6 +205,7 @@ def _isolated_verifier_report(tmp_path: Path, doc: dict) -> dict:
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     return json.loads(report.read_text(encoding="utf-8"))["documents"][0]
 
@@ -727,7 +729,9 @@ def _check(
     argv = [sys.executable, "scripts/check_requirement_schema.py", "check", *arguments]
     if versions is not None:
         argv.append(f"--versions={versions}")
-    return subprocess.run(argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+    return subprocess.run(
+        argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT
+    )
 
 
 def _documents(*names: str) -> list[str]:
@@ -851,6 +855,7 @@ def test_the_script_leaves_no_bytecode_where_it_runs(tmp_path):
         text=True,
         check=False,
         env={k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"},
+        timeout=CLI_TIMEOUT,
     )
     assert completed.returncode == 0, completed.stderr
     assert not list(checkout.rglob("__pycache__"))
@@ -899,6 +904,7 @@ def _fetch(
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     return completed, out
 
@@ -936,3 +942,9 @@ def test_a_pin_with_a_malformed_commit_or_digest_is_refused():
             crs.load_pin(versions)
     with pytest.raises(crs.SchemaPinError):
         crs.load_pin({"downstream": {}})
+
+
+def test_schema_fetch_timeout_is_a_pin_error(stalled_command):
+    pin = crs.Pin("owner/repo", "schema.json", "head", "", "")
+    with pytest.raises(crs.SchemaPinError, match="gh timed out"):
+        crs.fetch_schema(pin)

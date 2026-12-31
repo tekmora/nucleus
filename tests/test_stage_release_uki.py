@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "stage_release_uki.sh"
@@ -19,7 +20,7 @@ REAL_KERNEL = os.environ.get("NUCLEUS_UKI_TEST_VMLINUZ", "")
 
 def _run(*args: str) -> subprocess.CompletedProcess:
     cmd = ["bash", str(SCRIPT), *args]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT)
 
 
 def test_refuse_missing_vmlinuz(tmp_path):
@@ -89,5 +90,6 @@ def test_real_ukify_stage_release_uki(tmp_path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert check_result.returncode == 0, check_result.stderr
