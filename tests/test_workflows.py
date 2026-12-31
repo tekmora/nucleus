@@ -1274,7 +1274,7 @@ def test_praetor_pin_is_a_full_commit_and_governance_job_verifies_it():
     order = [
         "praetorctl plan --catalog-root praetor-src",
         "praetorctl sync --catalog-root praetor-src",
-        "rm -rf praetor-src",
+        'mv praetor-src "${RUNNER_TEMP}/praetor-src"',
         "praetorctl plan",
         "praetorctl compile-context --verify",
     ]

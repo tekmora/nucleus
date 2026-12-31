@@ -147,6 +147,12 @@ sweep, `--only-if-pending` evaluates each head again and skips a duplicate post 
 newest `required-checks` status matches the new terminal result. A later review failure replaces
 an earlier success, and a passing rerun can clear a failure.
 
+A sweep costs one request to list the heads and at least three per head: its workflow
+runs, its check runs and its status, each one more for every further 100 entries. Six sweeps an hour stay below
+the `GITHUB_TOKEN` limit of 1,000 requests per hour and repository up to about 50 heads, less what
+other workflows use. Above that, requests fail and the evaluation exits 1 without posting a
+success. Lengthen the `schedule` interval before the number of open pull requests gets there.
+
 When rolling back a quota exception, keep the sweep logic and remove only the relevant
 matcher. Record the open pull requests and their head SHAs. Wait for old queued and running
 evaluators to finish before starting replacement runs. A full revert can restore an
@@ -192,14 +198,18 @@ from the detector-gated jobs in `security-scans.yml` plus the release-gated jobs
 `release-please.yml`, and when a listed check that failed or was cancelled passes. External review
 quota and rate-limit outcomes are never listed in `--allow-skip`: `is_quota_limited()` in
 `scripts/required_checks_gate.py` accepts a non-`success` external review check run only when its
-status is `completed` and every field projected by `CHECK_RUNS_JQ` matches one of two verified
-quota shapes — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, conclusion `skipped`,
-`output.title` `⏭️ Skipped`, and the opening skip reason in `output.summary` exactly matching
-`"You've used all 10,000 of your free open source reviewed lines for this month."`) or `CodeRabbit`
+status is `completed` and every field projected by `CHECK_RUNS_JQ` matches one of three verified
+notices — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, conclusion `skipped`,
+`output.title` `⏭️ Skipped`, and `output.summary` first line `"Sorry @<login>, Sourcery didn't
+review this pull request. You've used all 10,000 of your free open source reviewed lines for this
+month."`), the same Sourcery check when that first line instead reports a pull request over the
+Open Source limit of 2,500 lines and links the plans, or `CodeRabbit`
 (`app.id` `347564`, `app.slug` `coderabbitai`, conclusion `neutral`, `output.title`
 `Review rate limited`, and `output.summary` first line
 `"Result: Rate limited - Review rate limited"`). Any other conclusion, non-completed status,
-missing field, wrong app, wrong title or quota lookalike fails the gate. The gate also
+missing field, wrong app, wrong title or quota lookalike fails the gate. So do Sourcery's other
+skip reasons, such as its weekly review budget, and any review that failed. A pull request over
+the line limit still needs its CodeRabbit round and a review of the exact head. The gate also
 requires at least one successful check besides itself. Skips and quota notices alone cannot pass. `tests/test_required_checks_once.py` tests `decide()`,
 `is_quota_limited()` and `CHECK_RUNS_JQ` across positive, negative, pending, boundary (`bound` vs
 `bound + 1` s), never-finishing build, excluded workflow, ignored check-name, non-Actions pending,
@@ -372,9 +382,12 @@ out at that commit, builds `praetorctl` from it and runs:
    review mode, signature, history and check rules). This step runs locally, without
    `--remote`, and writes only `.config/labels.yaml` into the CI workspace. A missing lock, a
    removed review-mode override, a changed review mode or an edited approval count fails it.
-3. `praetorctl plan`: the vendored catalog matches `.standards.lock`, and the effective policy
+3. `scripts/check_engine_files.py`: the hook files are the ones the pinned praetor writes. The
+   job first moves the praetor checkout out of the workspace, because `praetorctl adopt`
+   refuses a repository that holds another checkout.
+4. `praetorctl plan`: the vendored catalog matches `.standards.lock`, and the effective policy
    resolves from it alone.
-4. `praetorctl compile-context --verify`: the six compiled agent context files match
+5. `praetorctl compile-context --verify`: the six compiled agent context files match
    `AGENTS.md`, and `AGENTS.md` and every `.agents/skills/*/SKILL.md` pass praetor's caveman
    lint. The human-authored part of `AGENTS.md` sits between `<!-- caveman:off -->` and
    `<!-- caveman:on -->`, the exemption praetor documents for text that must stay in full
@@ -389,16 +402,20 @@ pin either; `PRAETOR_REF` does.
 
 ### Building praetorctl at the pin
 
-The CI job builds with these flags; build the same way locally:
+The CI job builds with these flags; build the same way locally. Clone praetor outside this
+repository: step 6 below runs an adoption plan, which refuses a repository that contains
+another one. Use absolute paths for both placeholders. The parentheses keep your shell in
+this repository, where the steps below run.
 
 ```bash
-git clone https://github.com/cordanaLLM/praetor.git praetor-src
-git -C praetor-src checkout <PRAETOR_REF>
-cd praetor-src
-GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly go mod download
-GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly go mod verify
-GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly \
-  go build -trimpath -buildvcs=false -o <bin dir>/praetorctl ./cmd/standardsctl
+git clone https://github.com/cordanaLLM/praetor.git <praetor checkout>
+git -C <praetor checkout> checkout <PRAETOR_REF>
+(
+  cd <praetor checkout> || exit
+  export GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly
+  go mod download && go mod verify &&
+    go build -trimpath -buildvcs=false -o <bin dir>/praetorctl ./cmd/standardsctl
+)
 ```
 
 Pass it to the Makefile targets as `PRAETORCTL=<bin dir>/praetorctl`.
@@ -416,12 +433,19 @@ Pass it to the Makefile targets as `PRAETORCTL=<bin dir>/praetorctl`.
    facets. Check both files against the pinned engine's `tools/markdownlint/package.json` and
    `tools/markdownlint/package-lock.json` before running `make docs-lint`.
 4. Set `PRAETOR_REF` in `.github/workflows/ci.yml` to the full SHA.
-5. Run `make governance-check PRAETOR_SRC=<praetor checkout>`, `make context`,
+5. Regenerate the hook files below `.config/agent/` and `.config/lefthook/`. In a scratch
+   clone, delete both folders, run
+   `praetorctl adopt --path . --lock-source-root <praetor checkout>`, and copy the two
+   folders back. Do not edit or reformat them here: `adopt` keeps an edited copy, and
+   `scripts/check_engine_files.py` fails CI when a file differs from the pinned engine.
+   `.config/ruff.toml` holds the engine's line length.
+6. Run `make governance-check PRAETOR_SRC=<praetor checkout>`, `make context`,
    `make ruleset`, `make lint` and `make test`, and commit every file they changed.
    `governance-check` refuses a praetor checkout whose `HEAD` is not `PRAETOR_REF`; it
    cannot tell which commit your `praetorctl` was built from, so build it at the pin.
 
-A pin whose catalog and lock did not move needs step 4 and step 5 only.
+A pin whose catalog and lock did not move needs the Markdown dependency check of step 3 and
+steps 4 to 6: the catalog digest does not cover those two files.
 
 ## 6. What praetor does not enforce here yet
 

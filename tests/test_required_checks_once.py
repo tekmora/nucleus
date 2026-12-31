@@ -639,14 +639,27 @@ def _sourcery_quota_check(**overrides: object) -> dict:
         "output": {
             "title": "⏭️ Skipped",
             "summary": (
-                "## Sourcery review\n\n"
-                "You've used all 10,000 of your free open source reviewed lines for this month.\n"
-                "Please upgrade your plan or wait until next month."
+                "Sorry @example, Sourcery didn't review this pull request. "
+                "You've used all 10,000 of your free open source reviewed lines for this month.\n\n"
+                "If you need more lines, choose a plan."
             ),
         },
     }
     item.update(overrides)
     return item
+
+
+LINE_LIMIT = (
+    "Sorry @example, your pull request changes 3,041 lines, "
+    "which is over the Open Source limit of 2,500 lines. "
+    "[Choose a plan](https://app.sourcery.ai/dashboard/billing?connection=github&owner=example"
+    "&from_surface=github_bot&intent=pull_request_line_limit&placement=check&choose_plan=1) "
+    "to review up to 10,000."
+)
+
+
+def _line_limit_check(summary: str) -> dict:
+    return _sourcery_quota_check(output={"title": gate.SOURCERY_SKIP_TITLE, "summary": summary})
 
 
 def _coderabbit_rate_limit_check(**overrides: object) -> dict:
@@ -1020,7 +1033,7 @@ RAW_CHECK_RUNS_API_PAGE = {
             "output": {
                 "title": "⏭️ Skipped",
                 "summary": (
-                    "## Quota reached\n\n"
+                    "Sorry @example, Sourcery didn't review this pull request. "
                     "You've used all 10,000 of your free open source reviewed lines "
                     "for this month.\n"
                     "See billing settings."
@@ -1286,6 +1299,72 @@ def test_fetch_preserves_active_failure_until_superseded_suites_are_removed(monk
     )
     assert state == "failure"
     assert "tests: failure" in reason
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        pytest.param(gate.SOURCERY_QUOTA_SUMMARY, id="bare-sentence"),
+        pytest.param(f"## Sourcery review\n\n{gate.SOURCERY_QUOTA_SUMMARY}", id="review-heading"),
+        pytest.param(f"## Quota reached\n\n{gate.SOURCERY_QUOTA_SUMMARY}", id="quota-heading"),
+        pytest.param(f"Quota notice:\n{gate.SOURCERY_QUOTA_SUMMARY}", id="notice-heading"),
+        pytest.param(LINE_LIMIT.split(" [")[0], id="line-limit-without-plan-link"),
+        pytest.param(f"Skipped by configuration.\n\n{LINE_LIMIT}", id="line-limit-quoted-later"),
+        pytest.param(f"{LINE_LIMIT} Review failed.", id="line-limit-with-more-text"),
+        pytest.param(LINE_LIMIT.replace("3,041", "2,500"), id="line-limit-not-exceeded"),
+        pytest.param(LINE_LIMIT.replace("3,041", "many"), id="line-limit-without-count"),
+        pytest.param(LINE_LIMIT.replace("2,500", "250"), id="line-limit-other-limit"),
+        pytest.param(
+            LINE_LIMIT.replace("app.sourcery.ai", "app.sourcery.example"),
+            id="line-limit-other-site",
+        ),
+        pytest.param(
+            "Sorry @example, this account has used its review budget of "
+            "2,500,000 diff characters for the last 7 days.",
+            id="weekly-budget",
+        ),
+    ],
+)
+def test_other_sourcery_skip_reasons_fail(summary):
+    """Any wording besides the two accepted notices stays red."""
+    item = _sourcery_quota_check()
+    item["output"]["summary"] = summary
+    assert not gate.is_quota_limited(item)
+
+
+@pytest.mark.parametrize("lines", ["2,501", "3,041", "1,234,567"])
+def test_sourcery_line_limit_notice_passes(lines):
+    item = _line_limit_check(LINE_LIMIT.replace("3,041", lines) + "\n\n<!-- details -->")
+    checks = [_check("REUSE lint", "success", run_id=1), item]
+    assert gate.is_quota_limited(item)
+    assert gate.evaluate(checks, "required-checks", _workflow_allow_skip()) == []
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        pytest.param({"conclusion": "failure"}, id="failed"),
+        pytest.param({"conclusion": "neutral"}, id="neutral"),
+        pytest.param({"status": "in_progress", "conclusion": None}, id="pending"),
+        pytest.param({"app": {"id": 15368, "slug": "github-actions"}}, id="other-app"),
+        pytest.param({"name": "Sourcery"}, id="other-name"),
+        pytest.param({"output": {"title": "Skipped", "summary": LINE_LIMIT}}, id="other-title"),
+    ],
+)
+def test_line_limit_wording_never_excuses_another_result(overrides):
+    item = _line_limit_check(LINE_LIMIT) | overrides
+    checks = [_check("REUSE lint", "success", run_id=1), item]
+    assert not gate.is_quota_limited(item)
+    assert gate.evaluate(checks, "required-checks", _workflow_allow_skip()) != []
+
+
+def test_line_limit_notice_does_not_clear_a_failed_review():
+    failed = _line_limit_check("Found a blocking issue.") | {"id": 700, "conclusion": "failure"}
+    checks = [_check("REUSE lint", "success", run_id=1), failed, _line_limit_check(LINE_LIMIT)]
+    kept = gate.latest(checks)
+    assert gate.evaluate(kept, "required-checks", _workflow_allow_skip()) == [
+        "Sourcery review: failure"
+    ]
 
 
 def test_sourcery_quota_sentence_must_be_the_reported_reason():
