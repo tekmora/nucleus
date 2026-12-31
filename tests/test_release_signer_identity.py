@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "release_signer_identity.py"
@@ -51,6 +52,7 @@ def test_legacy_tag_resolves_to_legacy_workflow():
             capture_output=True,
             text=True,
             check=True,
+            timeout=CLI_TIMEOUT,
         )
         expected = (
             f"https://github.com/{REPO}/.github/workflows/publish-release.yml@refs/tags/{tag}"
@@ -65,6 +67,7 @@ def test_new_tag_resolves_to_new_workflow():
         capture_output=True,
         text=True,
         check=True,
+        timeout=CLI_TIMEOUT,
     )
     expected = f"https://github.com/{REPO}/.github/workflows/release-build.yml@refs/tags/{NEW_TAG}"
     assert res.stdout.strip() == expected
@@ -88,6 +91,7 @@ def test_malformed_tag_refused(invalid_tag: str):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "malformed kernel release tag" in res.stderr
@@ -109,6 +113,7 @@ def test_malformed_repo_refused(invalid_repo: str):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "malformed repository identifier" in res.stderr
@@ -132,6 +137,7 @@ def test_duplicate_json_key_refused(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "duplicate key in JSON" in res.stderr
@@ -155,6 +161,7 @@ def test_unknown_json_key_refused(tmp_path: Path):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode != 0
     assert "unknown keys in release signers config" in res.stderr
@@ -215,6 +222,7 @@ def test_verify_release_rejects_legacy_tag_with_new_identity(tmp_path: Path):
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 1
     assert "manifest provenance.signer_identity is not" in res.stderr
@@ -249,6 +257,7 @@ def test_verify_release_rejects_new_tag_with_legacy_identity(tmp_path: Path):
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert res.returncode == 1
     assert "manifest provenance.signer_identity is not" in res.stderr

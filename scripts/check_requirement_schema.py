@@ -157,7 +157,9 @@ def fetch_schema(pin: Pin) -> bytes:
     endpoint = f"repos/{pin.repository}/contents/{pin.path}?ref={pin.commit}"
     argv = ["gh", "api", "-H", "Accept: application/vnd.github.raw+json", endpoint]
     try:
-        completed = subprocess.run(argv, capture_output=True, check=False)
+        completed = subprocess.run(argv, capture_output=True, check=False, timeout=60)
+    except subprocess.TimeoutExpired as exc:
+        raise SchemaPinError(f"gh timed out fetching the schema after {exc.timeout}s") from exc
     except OSError as exc:
         raise SchemaPinError(f"could not run gh: {exc}") from exc
     if completed.returncode != 0:

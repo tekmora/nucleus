@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 KCONFIG = REPO_ROOT / "kconfig"
@@ -43,6 +44,7 @@ def _run(config: Path, stream: str, arch: str, required: Path = REQUIRED):
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 

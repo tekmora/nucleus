@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "check_release_please_config.py"
@@ -18,7 +19,7 @@ OPTION = "bump-patch-for-minor-pre-major"
 
 def _run(config: Path) -> subprocess.CompletedProcess:
     cmd = [sys.executable, str(SCRIPT), f"--config={config}"]
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT)
 
 
 def _write(tmp_path: Path, config: object) -> Path:

@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GUARD = REPO_ROOT / ".agents" / "hooks-scripts" / "guard_privacy.py"
@@ -50,6 +51,7 @@ def _run(payload: str) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 

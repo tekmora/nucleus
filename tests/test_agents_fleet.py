@@ -13,6 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from process_deadlines import CLI_TIMEOUT
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AGENTS_DIR = REPO_ROOT / ".agents" / "agents"
 HOOKS_JSON = REPO_ROOT / ".agents" / "hooks.json"
@@ -88,6 +90,7 @@ class TestAgentsFleetIntegrity:
             input=clean_input,
             capture_output=True,
             text=True,
+            timeout=CLI_TIMEOUT,
         )
         assert res_clean.returncode == 0
 
@@ -99,6 +102,7 @@ class TestAgentsFleetIntegrity:
             input=leak_input,
             capture_output=True,
             text=True,
+            timeout=CLI_TIMEOUT,
         )
         assert res_leak.returncode == 1
         assert "SECURITY VIOLATION" in res_leak.stderr
@@ -110,6 +114,7 @@ class TestAgentsFleetIntegrity:
             input=json.dumps({"arguments": {"content": prohibited_path}}),
             capture_output=True,
             text=True,
+            timeout=CLI_TIMEOUT,
         )
         assert res_path.returncode == 1
         assert "SECURITY VIOLATION" in res_path.stderr

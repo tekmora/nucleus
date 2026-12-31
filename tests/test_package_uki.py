@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "package-uki.sh"
@@ -294,7 +295,7 @@ def test_checker_command_line_exit_status(tmp_path):
 
     def check(*args: str) -> subprocess.CompletedProcess:
         cmd = [sys.executable, str(CHECKER), f"--arch={ARCH}", *args]
-        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+        return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT)
 
     accepted = check(str(valid))
     assert accepted.returncode == 0, accepted.stderr
@@ -308,7 +309,9 @@ def test_checker_command_line_exit_status(tmp_path):
     assert check("--expect-cmdline=console=tty0", str(valid)).returncode == 1
     assert check(f"--expect-cmdline=@{tmp_path / 'absent'}", str(valid)).returncode == 2
     usage = [sys.executable, str(CHECKER), "--arch=not-an-arch", str(valid)]
-    assert subprocess.run(usage, capture_output=True, check=False).returncode == 2
+    assert (
+        subprocess.run(usage, capture_output=True, check=False, timeout=CLI_TIMEOUT).returncode == 2
+    )
 
 
 # --- scripts/package-uki.sh ----------------------------------------------------------------
@@ -385,7 +388,15 @@ def _run(
         f"--cmdline={cmdline}",
         *args,
     ]
-    return subprocess.run(cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False)
+    return subprocess.run(
+        cmd,
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=CLI_TIMEOUT,
+    )
 
 
 def _target(tmp_path: Path, arch: str = ARCH) -> Path:
@@ -626,7 +637,13 @@ def test_real_ukify_builds_a_uki_the_checker_accepts(tmp_path, with_initrd):
         *args,
     ]
     result = subprocess.run(
-        cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False
+        cmd,
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=CLI_TIMEOUT,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     image = (_target(tmp_path) / EFI_NAME).read_bytes()

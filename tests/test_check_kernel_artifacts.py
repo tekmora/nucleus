@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -100,6 +101,7 @@ def _deb(
         ["dpkg-deb", "-Zgzip", "--root-owner-group", "--build", str(root), str(deb)],
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     return deb
 
@@ -148,6 +150,7 @@ def _cli(
         text=True,
         check=False,
         env=env,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -593,3 +596,8 @@ def test_an_image_with_unsigned_modules_is_refused(tmp_path, modules, finding):
     result = _cli(out)
     assert result.returncode == 1
     assert finding in result.stderr, result.stderr
+
+
+def test_package_inspection_timeout_is_refused(stalled_command):
+    with pytest.raises(gate.GateError, match="dpkg-deb timed out"):
+        gate.deb_fields(Path("kernel.deb"))

@@ -5,7 +5,9 @@ Gate accepted ``skipped`` for all four of its needs, including the change detect
 Gitleaks history scan, which run on every event and must never skip.
 """
 
+import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -13,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
@@ -50,6 +53,7 @@ def _security_gate(event: str, code: str, **results: str) -> subprocess.Complete
         text=True,
         env=env,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -104,11 +108,15 @@ def test_the_newest_run_of_a_check_name_decides():
         _run("Validate PR Milestone & Metadata", "failure", run_id=1),
         _run("Validate PR Milestone & Metadata", "success", run_id=2),
     ]
+    for item in rerun:
+        item["app"] = {"id": 42}
     assert gate.evaluate(gate.latest(rerun), "required-checks", set()) == []
     regressed = [
         _run("Validate PR Milestone & Metadata", "success", run_id=3),
         _run("Validate PR Milestone & Metadata", "failure", run_id=4),
     ]
+    for item in regressed:
+        item["app"] = {"id": 42}
     assert gate.evaluate(gate.latest(regressed), "required-checks", set()) == [
         "Validate PR Milestone & Metadata: failure"
     ]
@@ -130,6 +138,8 @@ def test_every_conclusion_but_success_fails(conclusion):
 
 def test_a_detector_gated_scan_may_be_skipped_but_not_fail():
     skipped = [_run("Semgrep SAST", "skipped"), _run("Trivy Filesystem CVE Scan", "skipped")]
+    assert gate.evaluate(skipped, "required-checks", DETECTOR_GATED)
+    skipped.append(_run("REUSE lint", "success"))
     assert gate.evaluate(skipped, "required-checks", DETECTOR_GATED) == []
     failed = [_run("Semgrep SAST", "failure")]
     assert gate.evaluate(failed, "required-checks", DETECTOR_GATED) == ["Semgrep SAST: failure"]
@@ -137,8 +147,13 @@ def test_a_detector_gated_scan_may_be_skipped_but_not_fail():
 
 def test_the_gate_ignores_only_itself():
     runs = [_run("required-checks", None, status="in_progress"), _run("REUSE lint", "success")]
-    assert gate.evaluate(runs, "required-checks", set()) == []
-    assert gate.pending(runs, "required-checks") == []
+    runs[0]["check_suite"] = 51
+    path = ".github/workflows/required-aggregator.yml"
+    workflows = [{"path": path, "id": 11, "check_suite_id": 51}]
+    active = gate.active_runs(runs, workflows, {path}, {"required-checks"})
+    assert gate.evaluate(active, "required-checks", set()) == []
+    assert gate.pending(active) == []
+    assert gate.pending(runs) == ["required-checks"]
 
 
 def test_no_other_check_run_is_a_failure():
@@ -156,6 +171,7 @@ def _main_with_polls(tmp_path, polls: list[str], *extra: str) -> subprocess.Comp
     stub = bin_dir / "gh"
     stub.write_text(
         "#!/usr/bin/env bash\n"
+        '[[ "$*" == *"/actions/runs?"* ]] && exit 0\n'
         f"n=$(cat {counter}); echo $((n + 1)) >{counter}\n"
         f'[ "$n" -lt {len(polls)} ] || n={len(polls) - 1}\n'
         f'cat "{tmp_path}/poll$n.jsonl"\n',
@@ -173,7 +189,9 @@ def _main_with_polls(tmp_path, polls: list[str], *extra: str) -> subprocess.Comp
         "--self",
         "required-checks",
     ]
-    return subprocess.run([*args, *extra], capture_output=True, text=True, env=env, check=False)
+    return subprocess.run(
+        [*args, *extra], capture_output=True, text=True, env=env, check=False, timeout=CLI_TIMEOUT
+    )
 
 
 def _main_with_stub(tmp_path, lines: str, *extra: str) -> subprocess.CompletedProcess:
@@ -314,7 +332,10 @@ def _main_with_gh(tmp_path, body: str, *extra: str) -> tuple[subprocess.Complete
     bin_dir.mkdir()
     (tmp_path / "poll.jsonl").write_text(PENDING, encoding="utf-8")
     stub = bin_dir / "gh"
-    stub.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+    stub.write_text(
+        f'#!/usr/bin/env bash\n[[ "$*" == *"/actions/runs?"* ]] && exit 0\n{body}\n',
+        encoding="utf-8",
+    )
     stub.chmod(0o755)
     env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
     argv = [sys.executable, str(GATE_SCRIPT), "--repo", "o/r", "--ref", "abc",
@@ -358,3 +379,103 @@ def test_a_failing_gh_api_call_is_retried_then_named(tmp_path):
     assert result.returncode == 1
     assert "gh api failed (exit 1): HTTP 502: Bad Gateway" in result.stderr
     assert result.stdout.count("poll failed") >= 2
+
+
+RAW_QUOTA_CHECK_RUNS_PAGE = {
+    "workflow_runs": [
+        {
+            "id": 20,
+            "check_suite_id": 10,
+            "path": "ci.yml",
+            "status": "completed",
+            "conclusion": "success",
+        }
+    ],
+    "total_count": 3,
+    "check_runs": [
+        {
+            "id": 1,
+            "name": "REUSE lint",
+            "status": "completed",
+            "conclusion": "success",
+            "completed_at": "2026-12-27T21:00:00Z",
+            "check_suite": {"id": 10},
+            "app": {"id": 15368, "slug": "github-actions"},
+            "output": {"title": None, "summary": None},
+        },
+        {
+            "id": 2,
+            "name": "Sourcery review",
+            "status": "completed",
+            "conclusion": "skipped",
+            "completed_at": "2026-12-27T21:01:00Z",
+            "check_suite": {"id": 11},
+            "app": {"id": 48477, "slug": "sourcery-ai", "name": "Sourcery"},
+            "output": {
+                "title": "⏭️ Skipped",
+                "summary": (
+                    "Quota notice:\n"
+                    "You've used all 10,000 of your free open source reviewed lines "
+                    "for this month."
+                ),
+            },
+        },
+        {
+            "id": 3,
+            "name": "CodeRabbit",
+            "status": "completed",
+            "conclusion": "neutral",
+            "completed_at": "2026-12-27T21:02:00Z",
+            "check_suite": {"id": 12},
+            "app": {"id": 347564, "slug": "coderabbitai", "name": "CodeRabbit"},
+            "output": {
+                "title": "Review rate limited",
+                "summary": "Result: Rate limited - Review rate limited\nDetails follow.",
+            },
+        },
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "conclusion"), [("Sourcery review", "skipped"), ("CodeRabbit", "neutral")]
+)
+def test_polling_mode_refuses_name_only_quota_skips(tmp_path, name, conclusion):
+    review = json.dumps(_run(name, conclusion, run_id=2)) + "\n"
+    result = _main_with_stub(tmp_path, LINT_OK + review)
+    assert result.returncode == 1
+    assert f"::error::{name}: {conclusion}" in result.stderr
+
+
+def test_polling_mode_projects_and_passes_verified_external_quota_runs(tmp_path):
+    jq_bin = shutil.which("jq")
+    assert jq_bin is not None, "jq is required to verify gh --jq projection"
+    raw_file = tmp_path / "raw_checks.json"
+    raw_file.write_text(json.dumps(RAW_QUOTA_CHECK_RUNS_PAGE), encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "gh"
+    stub.write_text(
+        "#!/usr/bin/env python3\n"
+        "import subprocess, sys\n"
+        "idx = sys.argv.index('--jq')\n"
+        "expr = sys.argv[idx + 1]\n"
+        f"subprocess.run([{jq_bin!r}, '-c', expr, {str(raw_file)!r}], check=True, timeout=10)\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    argv = [
+        sys.executable,
+        str(GATE_SCRIPT),
+        "--repo",
+        "o/r",
+        "--ref",
+        "abc",
+        "--self",
+        "required-checks",
+        "--interval",
+        "0",
+    ]
+    res = subprocess.run(argv, capture_output=True, text=True, env=env, check=False, timeout=30)
+    assert res.returncode == 0, res.stdout + res.stderr

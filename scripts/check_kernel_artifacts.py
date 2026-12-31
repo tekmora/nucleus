@@ -185,12 +185,16 @@ def check_listing(directory: Path, exp: Expectation) -> tuple[list[str], list[Pa
 
 def deb_fields(path: Path) -> dict[str, str]:
     """The control fields dpkg-deb reads from a package, or an empty mapping if it cannot."""
-    result = subprocess.run(
-        ["dpkg-deb", "-f", str(path), *PACKAGE_FIELDS],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["dpkg-deb", "-f", str(path), *PACKAGE_FIELDS],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise GateError(f"dpkg-deb timed out reading {path} after {exc.timeout}s") from exc
     if result.returncode != 0:
         return {}
     fields = {}
@@ -406,10 +410,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if shutil.which("dpkg-deb") is None:
             raise GateError("dpkg-deb is required to open Debian packages and is not installed")
         exp = expectation(args.versions, args)
+        problems = evaluate(args.dir, exp)
     except GateError as exc:
         print(f"check_kernel_artifacts: {exc}", file=sys.stderr)
         return 2
-    problems = evaluate(args.dir, exp)
     if problems:
         print(
             f"Refused: {args.dir} ({exp.stream}/{exp.arch}, {exp.kernelrelease}):", file=sys.stderr
