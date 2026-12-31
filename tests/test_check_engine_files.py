@@ -121,12 +121,15 @@ def test_a_missing_engine_or_checkout_is_refused(tmp_path):
     assert "no praetor checkout" in run(tmp_path / "absent", "praetorctl").stderr
 
 
-def test_ci_checks_the_files_while_the_pinned_source_is_there():
+def test_ci_moves_the_pinned_source_out_before_checking_the_files():
+    """adopt refuses a repository that holds another checkout, so the source must leave first."""
     workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     jobs = [
         [step.get("run", "") for step in job.get("steps", [])] for job in workflow["jobs"].values()
     ]
-    runs = next(steps for steps in jobs if "rm -rf praetor-src" in steps)
-    call = "python3 scripts/check_engine_files.py --source praetor-src"
-    assert runs.index(call) < runs.index("rm -rf praetor-src")
+    move = 'mv praetor-src "${RUNNER_TEMP}/praetor-src"'
+    runs = next(steps for steps in jobs if move in steps)
+    call = 'python3 scripts/check_engine_files.py --source "${RUNNER_TEMP}/praetor-src"'
+    assert runs.index(move) < runs.index(call)
+    assert not [step for step in runs[runs.index(call) :] if " praetor-src" in step]
     assert runs.index(call) > next(i for i, step in enumerate(runs) if "go build" in step)
