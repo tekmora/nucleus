@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "verify-reproducibility.sh"
@@ -26,7 +27,12 @@ def _run(*args: str, path_prefix: Path | None = None) -> subprocess.CompletedPro
     if path_prefix is not None:
         env["PATH"] = f"{path_prefix}:{env['PATH']}"
     return subprocess.run(
-        ["bash", str(SCRIPT), *args], capture_output=True, text=True, env=env, check=False
+        ["bash", str(SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 
@@ -176,8 +182,11 @@ def test_make_target_compares_the_directories_it_is_given(builds):
         f"DIR_B={b}",
     ]
     assert (
-        subprocess.run([*make, "DRY_RUN=false"], capture_output=True, check=False).returncode != 0
+        subprocess.run(
+            [*make, "DRY_RUN=false"], capture_output=True, check=False, timeout=CLI_TIMEOUT
+        ).returncode
+        != 0
     )
-    dry = subprocess.run(make, capture_output=True, text=True, check=False)
+    dry = subprocess.run(make, capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT)
     assert dry.returncode == 0
     assert "No comparison ran" in dry.stdout

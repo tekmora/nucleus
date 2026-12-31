@@ -1,0 +1,6 @@
+# Copyright 2026 The Lusoris Authors
+#
+# The Python files below .config/ are the engine's, as the praetor revision ci.yml pins writes
+# them, and the engine formats at 88 columns. The rules stay those of pyproject.toml.
+extend = "../pyproject.toml"
+line-length = 88

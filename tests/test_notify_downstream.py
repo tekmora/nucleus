@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "notify_downstream.sh"
@@ -55,7 +56,12 @@ def _run(*args: str, gh_log: Path, tag: str | None = TAG, token: str | None = No
     if token is not None:
         env["GITHUB_TOKEN"] = token
     return subprocess.run(
-        ["bash", str(SCRIPT), *args], capture_output=True, text=True, env=env, check=False
+        ["bash", str(SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        timeout=CLI_TIMEOUT,
     )
 
 

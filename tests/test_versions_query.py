@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from process_deadlines import CLI_TIMEOUT
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "versions_query.py"
 VERSIONS = json.loads((REPO_ROOT / "versions.json").read_text(encoding="utf-8"))
@@ -20,7 +22,9 @@ def _run_query(*args: str, versions: Path | None = None) -> subprocess.Completed
     if versions is not None:
         cmd.append(f"--versions={versions}")
     cmd.extend(args)
-    return subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+    return subprocess.run(
+        cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT
+    )
 
 
 def test_list_streams_happy_path():

@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
@@ -51,7 +52,7 @@ def _key(path: Path) -> Path:
     subprocess.run(
         ["openssl", "req", "-new", "-nodes", "-x509", "-newkey", "rsa:2048", "-days", "1",
          "-subj", "/CN=nucleus test", "-keyout", str(path), "-out", str(path.with_suffix(".crt"))],
-        check=True, capture_output=True,
+        check=True, capture_output=True, timeout=CLI_TIMEOUT,
     )  # fmt: skip
     path.write_bytes(path.read_bytes() + path.with_suffix(".crt").read_bytes())
     return path
@@ -59,7 +60,10 @@ def _key(path: Path) -> Path:
 
 def _der(key: Path) -> bytes:
     result = subprocess.run(
-        ["openssl", "x509", "-in", str(key), "-outform", "DER"], check=True, capture_output=True
+        ["openssl", "x509", "-in", str(key), "-outform", "DER"],
+        check=True,
+        capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     return result.stdout
 
@@ -84,6 +88,7 @@ def _image(out: Path, files: dict[str, bytes]) -> Path:
         ["dpkg-deb", "-Zxz", "--root-owner-group", "--build", str(root), str(deb)],
         check=True,
         capture_output=True,
+        timeout=CLI_TIMEOUT,
     )
     shutil.rmtree(root)
     return deb
@@ -115,14 +120,18 @@ class Setup:
             f"--unsigned-dir={self.tmp / 'unsigned'}", f"--record={self.tmp / 'signing.json'}",
             *extra,
         ]  # fmt: skip
-        result = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
+        result = subprocess.run(
+            argv, env=env, capture_output=True, text=True, check=False, timeout=CLI_TIMEOUT
+        )
         self.stderr = result.stderr
         return result.returncode
 
     def members(self) -> dict[str, bytes]:
         root = self.tmp / "check"
         shutil.rmtree(root, ignore_errors=True)
-        subprocess.run(["dpkg-deb", "-R", str(self.deb), str(root)], check=True)
+        subprocess.run(
+            ["dpkg-deb", "-R", str(self.deb), str(root)], check=True, timeout=CLI_TIMEOUT
+        )
         return {
             p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()
         }
@@ -219,3 +228,8 @@ def test_data_compressor_refuses_a_file_that_is_not_a_package(tmp_path):
     path.write_bytes(b"not ar")
     with pytest.raises(sign.SigningError, match="not an ar archive"):
         sign.data_compressor(path)
+
+
+def test_signing_timeout_is_refused(stalled_command):
+    with pytest.raises(sign.SigningError, match="signing module timed out"):
+        sign.run(["sign-file"], "signing module")

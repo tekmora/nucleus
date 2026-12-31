@@ -20,7 +20,7 @@ env:
   # .config/archetypes/ must match this commit's copies and .standards.lock must pin
   # them. Bump it as described in docs/repository-governance.md; versions.json pins
   # kernel streams, not tools.
-  PRAETOR_REF: "7b38b3bceecad41c9e8aa71851432d0dcaa7c0b1"
+  PRAETOR_REF: "aa8ed837ee5abaef77600ea750e01e35903cacd9"
 
 jobs:
   lint-and-test:
@@ -93,7 +93,7 @@ jobs:
           set -euo pipefail
           python3.12 -m venv "${RUNNER_TEMP}/fuzz"
           "${RUNNER_TEMP}/fuzz/bin/pip" install --no-cache-dir --require-hashes -r requirements-fuzz.txt
-          cp -r fuzz/corpus/verify_kernel_requirement "${RUNNER_TEMP}/corpus"
+          cp -R fuzz/corpus/verify_kernel_requirement "${RUNNER_TEMP}/corpus"
           "${RUNNER_TEMP}/fuzz/bin/python" fuzz/fuzz_verify_kernel_requirement.py -max_total_time=60 "${RUNNER_TEMP}/corpus"
 
       # actionlint checks the form of a pin, not that it exists: a SHA that no upstream
@@ -386,10 +386,14 @@ jobs:
       - name: Verify the lock exists and the committed ruleset matches the policy
         run: praetorctl sync --catalog-root praetor-src
 
-      # The praetor checkout is a build and verification input only; nothing after this
-      # step may read it as nucleus content.
-      - name: Remove the praetor source
-        run: rm -rf praetor-src
+      # The praetor checkout is a build and verification input only; nothing after this step may
+      # read it as nucleus content. adopt also refuses a repository that holds another checkout.
+      - name: Move the praetor source out of the workspace
+        run: mv praetor-src "${RUNNER_TEMP}/praetor-src"
+
+      # adopt keeps an edited hook file and exits 0, so its plan is read line by line.
+      - name: Verify the hook files against the pinned engine
+        run: python3 scripts/check_engine_files.py --source "${RUNNER_TEMP}/praetor-src"
 
       - name: Verify the vendored catalog against the lock and resolve the policy
         run: praetorctl plan

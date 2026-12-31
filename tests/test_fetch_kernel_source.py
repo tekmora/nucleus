@@ -15,6 +15,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from process_deadlines import CLI_TIMEOUT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "fetch-kernel-source.sh"
@@ -34,7 +35,7 @@ RC_MAKEFILE = "VERSION = 1\nPATCHLEVEL = 3\nSUBLEVEL = 0\nEXTRAVERSION = -rc1\nN
 
 def _run(cmd, env=None, cwd=None, stdin=None):
     return subprocess.run(
-        cmd, env=env, cwd=cwd, input=stdin, capture_output=True, check=True
+        cmd, env=env, cwd=cwd, input=stdin, capture_output=True, check=True, timeout=CLI_TIMEOUT
     ).stdout
 
 
@@ -146,7 +147,9 @@ def forge(tmp_path_factory):
     signer.sign_tar(signer.stranger, good, root / "good" / "stranger.tar.sign")
     repo, commit = _repository(root / "git", signer)
     yield {"root": root, "signer": signer, "keys": keys, "repo": repo, "commit": commit}
-    subprocess.run(["gpgconf", "--kill", "gpg-agent"], env=signer.env, check=False)
+    subprocess.run(
+        ["gpgconf", "--kill", "gpg-agent"], env=signer.env, check=False, timeout=CLI_TIMEOUT
+    )
 
 
 def _tarball_source(forge, **change) -> dict:
@@ -191,6 +194,7 @@ def _fetch(tmp_path, forge, source, version="1.2.3", stream="stable", keys=None)
         capture_output=True,
         text=True,
         check=False,
+        timeout=CLI_TIMEOUT,
     )
     return result, dest
 

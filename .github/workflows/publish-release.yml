@@ -52,6 +52,8 @@ jobs:
   publish:
     name: Publish Kernel Release & Notify Downstream
     needs: build
+    # Dispatches must respect the same tag boundary as pushes. Tool releases use nucleus-v*.
+    if: startsWith(needs.build.outputs.release_tag, 'v')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
