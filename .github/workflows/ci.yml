@@ -386,14 +386,14 @@ jobs:
       - name: Verify the lock exists and the committed ruleset matches the policy
         run: praetorctl sync --catalog-root praetor-src
 
+      # The praetor checkout is a build and verification input only; nothing after this step may
+      # read it as nucleus content. adopt also refuses a repository that holds another checkout.
+      - name: Move the praetor source out of the workspace
+        run: mv praetor-src "${RUNNER_TEMP}/praetor-src"
+
       # adopt keeps an edited hook file and exits 0, so its plan is read line by line.
       - name: Verify the hook files against the pinned engine
-        run: python3 scripts/check_engine_files.py --source praetor-src
-
-      # The praetor checkout is a build and verification input only; nothing after this
-      # step may read it as nucleus content.
-      - name: Remove the praetor source
-        run: rm -rf praetor-src
+        run: python3 scripts/check_engine_files.py --source "${RUNNER_TEMP}/praetor-src"
 
       - name: Verify the vendored catalog against the lock and resolve the policy
         run: praetorctl plan
