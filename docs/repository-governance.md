@@ -175,7 +175,7 @@ check run (such as a non-Actions status check) yields `pending` for the schedule
 re-evaluate. Otherwise every check run must have concluded `success`, and the newest run of
 every workflow must have concluded `success`, `skipped` or `neutral`: a `startup_failure`
 creates no check run, and a cancelled run never registers the jobs that waited on others.
-The newest run for each GitHub App ID and check name stands for it. A rerun of
+The newest run for each app, suite and check name counts. A rerun of
 `Validate PR Milestone & Metadata` after a pull request edit can replace its earlier result.
 A quota notice cannot clear a failed or unfinished review, even from the same
 app on the same commit. The gate keeps the last actual result until the app
@@ -203,14 +203,18 @@ notices — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, concl
 `output.title` `⏭️ Skipped`, and `output.summary` first line `"Sorry @<login>, Sourcery didn't
 review this pull request. You've used all 10,000 of your free open source reviewed lines for this
 month."`), the same Sourcery check when that first line instead reports a pull request over the
-Open Source limit of 2,500 lines and links the plans, or `CodeRabbit`
+Open Source limit of 2,500 lines, with or without the link to the plans, or `CodeRabbit`
 (`app.id` `347564`, `app.slug` `coderabbitai`, conclusion `neutral`, `output.title`
 `Review rate limited`, and `output.summary` first line
 `"Result: Rate limited - Review rate limited"`). Any other conclusion, non-completed status,
 missing field, wrong app, wrong title or quota lookalike fails the gate. So do Sourcery's other
 skip reasons, such as its weekly review budget, and any review that failed. A pull request over
 the line limit still needs its CodeRabbit round and a review of the exact head. The gate also
-requires at least one successful check besides itself. Skips and quota notices alone cannot pass. `tests/test_required_checks_once.py` tests `decide()`,
+requires at least one successful check besides itself. It waits for both Sourcery and CodeRabbit
+to report on every commit that is not yet on the default branch, whichever event started the
+evaluation; if it cannot tell, it waits. Commits already on main do not need PR reviews.
+Active suites with the same job name are evaluated separately. The status reports skipped
+checks and accepted review limits separately from successes. Skips and quota notices alone cannot pass. `tests/test_required_checks_once.py` tests `decide()`,
 `is_quota_limited()` and `CHECK_RUNS_JQ` across positive, negative, pending, boundary (`bound` vs
 `bound + 1` s), never-finishing build, excluded workflow, ignored check-name, non-Actions pending,
 superseded-suite, downstream-skip, quota-lookalike and `gh api --jq` projection cases, plus
@@ -223,9 +227,10 @@ The script reports a missing exclusion immediately when the repository and activ
 match the caller. Local invocations need no caller exclusion.
 
 `scripts/required_checks_gate.py` also retains its standalone polling wait mode for CLI callers,
-where two forge behaviours are handled and tested in `tests/test_gates_refuse_skipped.py`. A job
+which needs both `checks: read` and `actions: read` to inspect check suites and workflow runs.
+Two forge behaviours are handled and tested in `tests/test_gates_refuse_skipped.py`. A job
 that `needs` another one registers its check run only when queued, so wait mode passes only after
-two consecutive polls see the same check names with none pending. And the forge has left a
+two consecutive polls see the same app, suite and check identities with none pending. And the forge has left a
 finished check run at `in_progress` (the Gitleaks run on `e685ec1`, 2026-10-11); `finished()`
 counts a run with both a conclusion and a `completed_at` timestamp as completed in both modes.
 

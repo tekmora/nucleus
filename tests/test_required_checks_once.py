@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GATE_SCRIPT = REPO_ROOT / "scripts" / "required_checks_gate.py"
@@ -77,7 +78,7 @@ def test_decide_positive_all_success_and_allowed_skips():
         checks, wfs, "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED
     )
     assert state == "success"
-    assert desc == "3 check runs passed"
+    assert desc == "2 passed, 1 skipped, 0 review limits"
 
 
 def test_decide_negative_planted_failing_build_check_run():
@@ -510,7 +511,7 @@ def test_decide_positive_downstream_skipped_build_matrix_passes():
         checks, [wf_nvidia, wf_ci], "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW, IGNORED
     )
     assert state == "success"
-    assert desc == "2 check runs passed"
+    assert desc == "1 passed, 1 skipped, 0 review limits"
 
 
 def test_decide_negative_planted_skipped_check_in_push_event_fails():
@@ -655,6 +656,10 @@ LINE_LIMIT = (
 )
 
 
+# Sourcery also writes the notice without the plans, as in check run 163883459016.
+SHORT_LINE_LIMIT = LINE_LIMIT.split(" [")[0]
+
+
 def _line_limit_check(summary: str) -> dict:
     return _sourcery_quota_check(output={"title": gate.SOURCERY_SKIP_TITLE, "summary": summary})
 
@@ -707,7 +712,7 @@ def test_verified_sourcery_quota_and_coderabbit_rate_limit_pass():
         checks, [_wf()], "required-checks", set(ALLOW_SKIP), EXCLUDED, BOUND, NOW, IGNORED
     )
     assert state == "success"
-    assert desc == "3 check runs passed"
+    assert desc == "1 passed, 0 skipped, 2 review limits"
 
 
 def test_normal_successful_sourcery_and_coderabbit_checks_still_pass():
@@ -1140,13 +1145,16 @@ def _write_raw_jq_gh_stub(tmp_path: Path) -> dict[str, str]:
     return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
 
 
-def _invoke_once_against_raw_page(tmp_path: Path, env: dict[str, str], page: dict) -> list[str]:
+def _invoke_once_against_raw_page(
+    tmp_path: Path, env: dict[str, str], page: dict, *flags: str
+) -> list[str]:
     (tmp_path / "checks.json").write_text(json.dumps(page), encoding="utf-8")
     (tmp_path / "gh_calls.jsonl").write_text("", encoding="utf-8")
     cmd = [
         sys.executable,
         str(GATE_SCRIPT),
         "--once",
+        *flags,
         "--post-status",
         "--repo",
         "o/r",
@@ -1188,7 +1196,13 @@ def test_once_end_to_end_executes_gh_jq_projection_on_raw_api_payloads(tmp_path:
     env = _write_raw_jq_gh_stub(tmp_path)
     ok_post = _invoke_once_against_raw_page(tmp_path, env, RAW_CHECK_RUNS_API_PAGE)
     assert "state=success" in ok_post
-    assert "description=3 check runs passed" in ok_post
+    assert "description=1 passed, 0 skipped, 2 review limits" in ok_post
+
+    partial = json.loads(json.dumps(RAW_CHECK_RUNS_API_PAGE))
+    partial["check_runs"].pop()
+    waiting = _invoke_once_against_raw_page(tmp_path, env, partial, "--pull-request")
+    assert "state=pending" in waiting
+    assert "description=waiting on CodeRabbit" in waiting
 
     bad_page = json.loads(json.dumps(RAW_CHECK_RUNS_API_PAGE))
     bad_page["check_runs"][2]["output"]["title"] = "Review skipped"
@@ -1305,7 +1319,11 @@ def test_fetch_preserves_active_failure_until_superseded_suites_are_removed(monk
         pytest.param(f"## Sourcery review\n\n{gate.SOURCERY_QUOTA_SUMMARY}", id="review-heading"),
         pytest.param(f"## Quota reached\n\n{gate.SOURCERY_QUOTA_SUMMARY}", id="quota-heading"),
         pytest.param(f"Quota notice:\n{gate.SOURCERY_QUOTA_SUMMARY}", id="notice-heading"),
-        pytest.param(LINE_LIMIT.split(" [")[0], id="line-limit-without-plan-link"),
+        pytest.param(LINE_LIMIT.split(", which")[0], id="line-limit-cut-short"),
+        pytest.param(f"{SHORT_LINE_LIMIT} Review failed.", id="short-line-limit-with-more-text"),
+        pytest.param(
+            SHORT_LINE_LIMIT.replace("3,041", "2,500"), id="short-line-limit-not-exceeded"
+        ),
         pytest.param(f"Skipped by configuration.\n\n{LINE_LIMIT}", id="line-limit-quoted-later"),
         pytest.param(f"{LINE_LIMIT} Review failed.", id="line-limit-with-more-text"),
         pytest.param(LINE_LIMIT.replace("3,041", "2,500"), id="line-limit-not-exceeded"),
@@ -1329,9 +1347,10 @@ def test_other_sourcery_skip_reasons_fail(summary):
     assert not gate.is_quota_limited(item)
 
 
+@pytest.mark.parametrize("notice", [LINE_LIMIT, SHORT_LINE_LIMIT], ids=["plans", "short"])
 @pytest.mark.parametrize("lines", ["2,501", "3,041", "1,234,567"])
-def test_sourcery_line_limit_notice_passes(lines):
-    item = _line_limit_check(LINE_LIMIT.replace("3,041", lines) + "\n\n<!-- details -->")
+def test_sourcery_line_limit_notice_passes(lines, notice):
+    item = _line_limit_check(notice.replace("3,041", lines) + "\n\n<!-- details -->")
     checks = [_check("REUSE lint", "success", run_id=1), item]
     assert gate.is_quota_limited(item)
     assert gate.evaluate(checks, "required-checks", _workflow_allow_skip()) == []
@@ -1463,3 +1482,91 @@ def test_poll_uses_same_skip_eligibility_as_the_sweep(monkeypatch, event, code):
     monkeypatch.setattr(gate, "fetch", lambda *_: runs)
     args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
     assert gate.main(args) == code
+
+
+def test_review_presence_is_scoped_to_pull_requests():
+    ci = _check("CI")
+    pull = _wf(event="pull_request")
+    sourcery = _sourcery_quota_check()
+    rabbit = _coderabbit_rate_limit_check()
+    impostor = dict(rabbit, conclusion="success", app={"id": 123, "slug": "coderabbitai"})
+    args = ("required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW)
+    for partial in ([ci], [ci, sourcery], [ci, rabbit], [ci, sourcery, impostor]):
+        state, reason = gate.decide(partial, [pull], *args)
+        assert state == "pending"
+        assert "waiting" in reason
+    fake_notice = dict(impostor, conclusion="neutral")
+    assert gate.decide([ci, sourcery, fake_notice], [pull], *args)[0] == "failure"
+    assert gate.decide([ci], [], *args, pull_request=True)[0] == "pending"
+    assert gate.decide([ci], [_wf(event="push")], *args)[0] == "success"
+    assert gate.decide([ci, sourcery, rabbit], [pull], *args) == (
+        "success",
+        "1 passed, 0 skipped, 2 review limits",
+    )
+    assert gate.decide([_check("CI", "failure")], [pull], *args)[0] == "failure"
+
+
+def test_distinct_workflows_keep_same_app_failures():
+    app = {"id": 15368, "slug": "github-actions"}
+    failed = dict(_check("Build", "failure", run_id=1, check_suite=10), app=app)
+    passed = dict(_check("Build", run_id=2, check_suite=20), app=app)
+    workflows = [
+        _wf("linux", "linux.yml", check_suite_id=10),
+        _wf("windows", "windows.yml", check_suite_id=20, run_id=11),
+    ]
+    for rows in ([failed, passed], [passed, failed]):
+        state, reason = gate.decide(
+            rows, workflows, "required-checks", ALLOW_SKIP, EXCLUDED, BOUND, NOW
+        )
+        assert state == "failure"
+        assert "Build" in reason
+    assert gate.latest([failed, dict(passed, check_suite=10)]) == [dict(passed, check_suite=10)]
+
+
+def test_poll_keeps_waiting_for_a_missing_review(monkeypatch, capsys):
+    ci, sourcery, rabbit = _check("CI"), _sourcery_quota_check(), _coderabbit_rate_limit_check()
+    polls = [[ci, sourcery]] * 3
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [_wf(event="pull_request")])
+    monkeypatch.setattr(gate, "fetch", lambda *_: polls.pop(0) if polls else [ci, sourcery, rabbit])
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main(args) == 0
+    assert "waiting on 1: CodeRabbit" in capsys.readouterr().out
+    monkeypatch.setattr(gate, "fetch", lambda *_: [ci, sourcery])
+    assert gate.main([*args, "--timeout", "1"]) == 1
+    assert "still pending: CodeRabbit" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("event", ["workflow_run", "schedule", "push"])
+@pytest.mark.parametrize(
+    ("position", "required"),
+    [("identical", False), ("behind", False), ("ahead", True), ("diverged", True), ("", True)],
+)
+def test_aggregator_requires_reviews_unless_the_commit_is_on_main(
+    tmp_path, event, position, required
+):
+    """A run started by hand can finish before the pull request exists, so its event proves nothing."""
+    workflow = yaml.safe_load((REPO_ROOT / AGGREGATOR_PATH).read_text(encoding="utf-8"))
+    step = workflow["jobs"]["evaluate"]["steps"][-1]
+    stubs = {
+        "gh": f'echo "$*" > "{tmp_path}/gh.txt"\n[ -n "{position}" ] && echo "{position}"\n',
+        "python3": f'printf "%s\\n" "$@" > "{tmp_path}/args.txt"\n',
+    }
+    for name, body in stubs.items():
+        stub = tmp_path / name
+        stub.write_text(f"#!/bin/sh\n{body}", encoding="utf-8")
+        stub.chmod(0o755)
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "REPO": "o/r",
+        "EVENT_NAME": event,
+        "DEFAULT_BRANCH": "main",
+        "SHA": "a" * 40,
+        "TARGET_URL": "https://example.com/run",
+    }
+    subprocess.run(["bash", "-c", step["run"]], env=env, check=True, timeout=30)
+    args = (tmp_path / "args.txt").read_text(encoding="utf-8").splitlines()
+    assert ("--pull-request" in args) is required
+    assert ("--only-if-pending" in args) is (event == "schedule")
+    assert f"repos/o/r/compare/main...{'a' * 40}" in (tmp_path / "gh.txt").read_text(
+        encoding="utf-8"
+    )

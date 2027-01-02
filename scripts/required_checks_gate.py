@@ -23,8 +23,10 @@ Usage: required_checks_gate.py --repo <owner/name> --ref <sha> --self <check nam
                                [--fetch-timeout s] [--once] [--bound s]
                                [--exclude-workflow <path>]... [--ignore-check <name>]...
                                [--now <iso8601>] [--post-status] [--target-url <url>]
-                               [--only-if-pending]
+                               [--only-if-pending] [--pull-request]
 
+Reading workflow and check runs needs actions: read and checks: read.
+Use --once --pull-request to wait for both review apps even before PR workflows appear.
 When polling from Actions on the same commit, pass ``--exclude-workflow`` with the caller's
 workflow path. A check name alone cannot identify the workflow running this command.
 
@@ -63,9 +65,9 @@ SOURCERY_QUOTA_SUMMARY = (
 SOURCERY_LINE_LIMIT = 2500
 SOURCERY_LINE_LIMIT_NOTICE = re.compile(
     r"Sorry @[A-Za-z0-9_-]+, your pull request changes ([0-9]{1,3}(?:,[0-9]{3})+) lines, "
-    r"which is over the Open Source limit of 2,500 lines\. "
-    r"\[Choose a plan\]\(https://app\.sourcery\.ai/dashboard/billing\?[A-Za-z0-9_=&-]+\) "
-    r"to review up to 10,000\."
+    r"which is over the Open Source limit of 2,500 lines\."
+    r"(?: \[Choose a plan\]\(https://app\.sourcery\.ai/dashboard/billing\?[A-Za-z0-9_=&-]+\) "
+    r"to review up to 10,000\.)?"
 )
 SOURCERY_QUOTA_IDENTITY = (
     SOURCERY_APP_ID,
@@ -164,17 +166,21 @@ def fetch_workflow_runs(repo: str, ref: str, timeout: float) -> list[dict]:
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
-def check_key(run: dict) -> tuple[int | None, str]:
+def check_key(run: dict) -> tuple[int | None, str, int | None]:
     app = run.get("app")
     app_id = app.get("id") if isinstance(app, dict) else None
-    return app_id if type(app_id) is int and app_id > 0 else None, run["name"]
+    return (
+        app_id if type(app_id) is int and app_id > 0 else None,
+        run["name"],
+        run.get("check_suite"),
+    )
 
 
 def latest(runs: list[dict]) -> list[dict]:
-    """Only a newer run from the same GitHub App can replace a named check."""
+    """Only a newer run in the same suite from the same app can replace a check."""
     unidentified = []
-    newest: dict[tuple[int | None, str], dict] = {}
-    reviewed: dict[tuple[int | None, str], dict] = {}
+    newest: dict[tuple[int | None, str, int | None], dict] = {}
+    reviewed: dict[tuple[int | None, str, int | None], dict] = {}
     for run in runs:
         key = check_key(run)
         if key[0] is None:
@@ -337,6 +343,26 @@ def workflow_problems(workflows: list[dict]) -> list[str]:
     ]
 
 
+def missing_reviews(checks: list[dict]) -> list[str]:
+    """The check name alone does not establish which app ran it."""
+    expected = (SOURCERY_QUOTA_IDENTITY[:3], CODERABBIT_RATE_LIMIT_IDENTITY[:3])
+    present = set()
+    for run in checks:
+        app = run.get("app")
+        if isinstance(app, dict):
+            present.add((app.get("id"), app.get("slug"), run["name"]))
+    return [identity[2] for identity in expected if identity not in present]
+
+
+def success_description(checks: list[dict]) -> str:
+    passed = sum(run["conclusion"] == "success" for run in checks)
+    limited = sum(is_quota_limited(run) for run in checks)
+    skipped = len(checks) - passed - limited
+    if skipped or limited:
+        return f"{passed} passed, {skipped} skipped, {limited} review limits"
+    return f"{passed} check runs passed"
+
+
 def decide(
     check_runs: list[dict],
     workflow_runs: list[dict],
@@ -346,6 +372,8 @@ def decide(
     bound: int,
     now: str | datetime,
     ignored: set[str] | frozenset[str] = frozenset(),
+    *,
+    pull_request: bool = False,
 ) -> tuple[str, str]:
     """Pure one-shot decision returning (state, description) for commit status posting."""
     now_dt = _parse_iso(now)
@@ -375,7 +403,11 @@ def decide(
     if problems:
         extra = f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""
         return "failure", _truncate(f"{problems[0]}{extra}")
-    return "success", _truncate(f"{len(checks)} check runs passed")
+    if pull_request or any(run.get("event") == "pull_request" for run in workflow_runs):
+        missing = missing_reviews(checks)
+        if missing:
+            return "pending", _truncate(f"waiting on {', '.join(missing)}")
+    return "success", _truncate(success_description(checks))
 
 
 def latest_status(repo: str, ref: str, context: str, timeout: float) -> str | None:
@@ -436,6 +468,7 @@ def decision_for_args(
         args.bound,
         now_dt,
         set(args.ignore_checks),
+        pull_request=args.pull_request,
     )
 
 
@@ -508,7 +541,7 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
     deadline = time.monotonic() + args.timeout
     # A bound on the loop as well as the clock: a poll takes at least one second.
     polls = max(2, args.timeout // max(1, args.interval) + 1)
-    settled: set[tuple[int | None, str]] | None = None
+    settled: set[tuple[int | None, str, int | None]] | None = None
     reason = "no poll completed"
     for _ in range(polls):
         remaining = deadline - time.monotonic()
@@ -541,7 +574,9 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
         names = {check_key(r) for r in runs}
         if not waiting and names == settled:
             state, message = decision_for_args(args, checks, workflows)
-            return runs, "" if state == "success" else message
+            if state != "pending":
+                return runs, "" if state == "success" else message
+            waiting = missing_reviews(runs)
         if waiting:
             print(f"waiting on {len(waiting)}: {', '.join(waiting)}", flush=True)
         else:
@@ -572,6 +607,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=int, default=1500)
     parser.add_argument("--fetch-timeout", type=int, default=60)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument(
+        "--pull-request", action="store_true", help="Require both review apps in one-shot mode."
+    )
     parser.add_argument("--bound", type=int, default=19800)
     parser.add_argument(
         "--exclude-workflow",
@@ -589,7 +627,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.pull_request and not args.once:
+        parser.error("--pull-request requires --once")
     if args.once:
         return run_once(args)
     runs, reason = wait(args)
