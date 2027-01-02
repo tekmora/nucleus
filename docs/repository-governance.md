@@ -144,8 +144,7 @@ to at most 140 characters), and exits 0 whenever the status was posted so a fail
 never paints the default branch's rollup red through `workflow_run`. If fetching or posting fails,
 the script attempts to post `pending` (`evaluation failed: ...`) and exits 1. On the scheduled
 sweep, `--only-if-pending` evaluates each head again and skips a duplicate post only when the
-newest `required-checks` status has the same terminal result, or is `pending` with the same
-description. The forge accepts at most 1,000 statuses per commit and context, which a head that
+newest `required-checks` status has the same state and description. The forge accepts at most 1,000 statuses per commit and context, which a head that
 waits for days would otherwise use up. A later review failure replaces
 an earlier success, and a passing rerun can clear a failure.
 
@@ -230,8 +229,8 @@ match the caller. Local invocations need no caller exclusion.
 
 `scripts/required_checks_gate.py` also retains its standalone polling wait mode for CLI callers,
 which needs both `checks: read` and `actions: read` to inspect check suites and workflow runs.
-It requires both reviews when the commit has a `pull_request` run or the caller passes
-`--pull-request`. `--timeout` bounds the wait; `--bound` applies to `--once` only.
+It requires both reviews when the commit has a `pull_request` run; `--pull-request` and
+`--no-pull-request` decide it either way. `--timeout` bounds the wait; `--bound` applies to `--once` only.
 Two forge behaviours are handled and tested in `tests/test_gates_refuse_skipped.py`. A job
 that `needs` another one registers its check run only when queued, so wait mode passes only after
 two consecutive polls see the same app, suite and check identities with none pending. And the forge has left a

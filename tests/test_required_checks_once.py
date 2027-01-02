@@ -434,7 +434,8 @@ def test_once_only_if_pending_skips_settled_and_evaluates_pending(tmp_path: Path
     check_line = json.dumps(_check("REUSE lint", "success")) + "\n"
     settled_lines = (
         '{"id": 1, "context": "required-checks", "state": "pending"}\n'
-        '{"id": 2, "context": "required-checks", "state": "success"}\n'
+        '{"id": 2, "context": "required-checks", "state": "success", '
+        '"description": "1 check runs passed"}\n'
     )
     res_settled, calls_settled = _run_once_with_stub(
         tmp_path,
@@ -1555,7 +1556,8 @@ def test_poll_requires_reviews_on_request(monkeypatch, capsys):
         (("pending", "waiting on CodeRabbit"), "pending", True),
         (("pending", "waiting on 1: ci"), "pending", False),
         (("success", "waiting on CodeRabbit"), "pending", False),
-        (("success", "16 check runs passed"), "success", True),
+        (("success", "16 check runs passed"), "success", False),
+        (("failure", "waiting on CodeRabbit"), "failure", True),
         (("pending", "waiting on CodeRabbit"), "success", False),
     ],
 )
@@ -1570,14 +1572,41 @@ def test_sweep_does_not_post_the_same_wait_twice(tmp_path):
     for seen, posts in (("waiting on Sourcery review, CodeRabbit", 0), ("waiting on 1: CI", 1)):
         case = tmp_path / str(posts)
         case.mkdir()
-        _, calls = _run_once_with_stub(
+        res, calls = _run_once_with_stub(
             case,
             wf_lines=json.dumps(_wf(event="pull_request")) + "\n",
             check_lines=check,
             statuses_lines=json.dumps({**status, "description": seen}) + "\n",
             extra_args=["--only-if-pending"],
         )
-        assert sum("POST" in call for call in calls) == posts
+        assert res.returncode == 0, res.stderr
+        posted = [call for call in calls if "POST" in call]
+        assert len(posted) == posts
+        assert all("description=waiting on Sourcery review, CodeRabbit" in c for c in posted)
+
+
+def test_commit_on_the_default_branch_needs_no_review_despite_a_pull_request_run():
+    args = ([_check("CI")], [_wf(event="pull_request")], "required-checks", set(), set(), 60)
+    assert gate.decide(*args, NOW_ISO)[0] == "pending"
+    assert gate.decide(*args, NOW_ISO, pull_request=True)[0] == "pending"
+    assert gate.decide(*args, NOW_ISO, pull_request=False)[0] == "success"
+
+
+@pytest.mark.parametrize("error", [ValueError("cut off"), KeyError("id"), gate.FetchError("down")])
+def test_poll_retries_an_unreadable_answer(monkeypatch, error):
+    answers = [error]
+
+    def fetch(*_):
+        if answers:
+            raise answers.pop()
+        return [_check("CI")]
+
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [_wf(event="push")])
+    monkeypatch.setattr(gate, "fetch", fetch)
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main([*args, "--timeout", "3"]) == 0
+    answers.extend([error] * 9)
+    assert gate.main([*args, "--timeout", "1"]) == 1
 
 
 @pytest.mark.parametrize("event", ["workflow_run", "schedule", "push"])
@@ -1611,6 +1640,7 @@ def test_aggregator_requires_reviews_unless_the_commit_is_on_main(
     subprocess.run(["bash", "-c", step["run"]], env=env, check=True, timeout=30)
     args = (tmp_path / "args.txt").read_text(encoding="utf-8").splitlines()
     assert ("--pull-request" in args) is required
+    assert ("--no-pull-request" in args) is not required
     assert ("--only-if-pending" in args) is (event == "schedule")
     assert f"repos/o/r/compare/main...{'a' * 40}" in (tmp_path / "gh.txt").read_text(
         encoding="utf-8"

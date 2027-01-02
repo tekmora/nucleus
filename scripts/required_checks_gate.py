@@ -23,10 +23,12 @@ Usage: required_checks_gate.py --repo <owner/name> --ref <sha> --self <check nam
                                [--fetch-timeout s] [--once] [--bound s]
                                [--exclude-workflow <path>]... [--ignore-check <name>]...
                                [--now <iso8601>] [--post-status] [--target-url <url>]
-                               [--only-if-pending] [--pull-request]
+                               [--only-if-pending] [--pull-request | --no-pull-request]
 
 Reading workflow and check runs needs actions: read and checks: read.
-Use --once --pull-request to wait for both review apps even before PR workflows appear.
+Pass --pull-request to require both review apps even before PR workflows appear, and
+--no-pull-request for a commit already on the default branch. Otherwise a pull_request run
+on the commit decides.
 When polling from Actions on the same commit, pass ``--exclude-workflow`` with the caller's
 workflow path. A check name alone cannot identify the workflow running this command.
 
@@ -373,7 +375,7 @@ def decide(
     now: str | datetime,
     ignored: set[str] | frozenset[str] = frozenset(),
     *,
-    pull_request: bool = False,
+    pull_request: bool | None = None,
 ) -> tuple[str, str]:
     """Pure one-shot decision returning (state, description) for commit status posting."""
     now_dt = _parse_iso(now)
@@ -403,7 +405,9 @@ def decide(
     if problems:
         extra = f" (+{len(problems) - 1} more)" if len(problems) > 1 else ""
         return "failure", _truncate(f"{problems[0]}{extra}")
-    if pull_request or any(run.get("event") == "pull_request" for run in workflow_runs):
+    if pull_request is None:
+        pull_request = any(run.get("event") == "pull_request" for run in workflow_runs)
+    if pull_request:
         missing = missing_reviews(checks)
         if missing:
             return "pending", _truncate(f"waiting on {', '.join(missing)}")
@@ -431,9 +435,7 @@ def latest_status(repo: str, ref: str, context: str, timeout: float) -> tuple[st
 
 def is_duplicate_status(previous: tuple[str, str] | None, state: str, description: str) -> bool:
     """The forge caps statuses per commit, so a long wait must not repeat the same one."""
-    if previous is None or previous[0] != state:
-        return False
-    return state != "pending" or previous[1] == description
+    return previous == (state, description)
 
 
 def post_status(
@@ -541,7 +543,7 @@ def polling_caller(repo: str, current: list[dict]) -> str:
 
 
 def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
-    """Poll until two consecutive polls see the same check names and none pending.
+    """Poll until two consecutive polls see the same app, suite and check identities and none pending.
 
     Return runs and any gate failure, or (None, reason) at the deadline.
     """
@@ -569,8 +571,8 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
                 set(args.exclude_workflows),
                 {args.self_name, *args.ignore_checks},
             )
-        except FetchError as exc:
-            reason = str(exc)
+        except (FetchError, ValueError, KeyError) as exc:
+            reason = f"{type(exc).__name__}: {exc}"
             print(f"poll failed: {reason}", flush=True)
             settled = None
             if not _sleep_until(deadline, args.interval):
@@ -620,8 +622,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--once", action="store_true")
     parser.add_argument(
         "--pull-request",
-        action="store_true",
-        help="Require both review apps even when no pull_request run exists.",
+        action=argparse.BooleanOptionalAction,
+        help="Whether both review apps must report (default: when a pull_request run exists).",
     )
     parser.add_argument("--bound", type=int, default=19800)
     parser.add_argument(

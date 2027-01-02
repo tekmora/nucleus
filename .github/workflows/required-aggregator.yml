@@ -140,6 +140,8 @@ jobs:
           fi
           if [[ "${position}" != "identical" && "${position}" != "behind" ]]; then
             extra_args+=(--pull-request)
+          else
+            extra_args+=(--no-pull-request)
           fi
           python3 scripts/required_checks_gate.py \
             --once \
