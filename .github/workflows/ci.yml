@@ -20,7 +20,7 @@ env:
   # .config/archetypes/ must match this commit's copies and .standards.lock must pin
   # them. Bump it as described in docs/repository-governance.md; versions.json pins
   # kernel streams, not tools.
-  PRAETOR_REF: "7b38b3bceecad41c9e8aa71851432d0dcaa7c0b1"
+  PRAETOR_REF: "45a87cfd20530e450bdbe59956edd7ce3a998b07"
 
 jobs:
   lint-and-test:
