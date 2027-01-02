@@ -112,6 +112,10 @@ succeeded and found no code path; on a push, on a schedule, or when the detector
 skipped scan fails the gate. `Detect Security Scan Paths` and `Gitleaks History Scan` run on
 every event and must succeed.
 
+The weekly `lint-expiry.yml` workflow reports exceptions due
+in the next seven days before testing expiry. An expired entry still fails the job. It runs independently of downstream kernel
+verification, so the kernel reports remain available even when a lint exception has expired.
+
 `required-checks` is a commit status posted by the `evaluate` job (`Evaluate required checks`,
 `timeout-minutes: 5`) of `required-aggregator.yml` via `scripts/required_checks_gate.py --once
 --post-status`. Job discovery cannot derive a commit status, so `.standards.yaml` declares it under
@@ -131,26 +135,53 @@ executes the branch's own copy of the gate with `statuses: write`, so a branch c
 own `success`, and a `pull_request` job would become a check that job discovery derives and the
 ruleset must require. A `workflow_run` run always executes the default branch's copy. A commit
 status carries no integration, so a writer who adds a workflow of their own to a branch can
-still post one; the ruleset's review and signature rules, not the status, stop that branch. On each trigger the job runs once, posts the
+still post one; the ruleset's review and signature rules, not the status, stop that branch. The scheduled sweep lists up to 99 non-draft heads plus the default branch and evaluates
+up to three distinct commits at a time. Every trigger uses the same concurrency group per commit.
+A sweep cannot overwrite a newer decision for the same commit while another job is evaluating it.
+Each evaluation runs once, posts the
 `required-checks` commit status (`pending`, `success`, or `failure` with a description truncated
 to at most 140 characters), and exits 0 whenever the status was posted so a failing pull request
 never paints the default branch's rollup red through `workflow_run`. If fetching or posting fails,
 the script attempts to post `pending` (`evaluation failed: ...`) and exits 1. On the scheduled
-sweep, `--only-if-pending` skips any commit whose newest `required-checks` status is already
-`success` or `failure`.
+sweep, `--only-if-pending` evaluates each head again and skips a duplicate post only when the
+newest `required-checks` status has the same state and description. The forge accepts at most 1,000 statuses per commit and context, which a head that
+waits for days would otherwise use up. A later review failure replaces
+an earlier success, and a passing rerun can clear a failure.
+
+A sweep costs one request to list the heads and at least four per head: its position on the
+default branch, its workflow runs, its check runs and its status, each list one more for every further 100 entries. Six sweeps an hour stay below
+the `GITHUB_TOKEN` limit of 1,000 requests per hour and repository up to about 40 heads, less what
+other workflows use. Above that, requests fail and the evaluation exits 1 without posting a
+success. Lengthen the `schedule` interval before the number of open pull requests gets there.
+
+When rolling back a quota exception, keep the sweep logic and remove only the relevant
+matcher. Record the open pull requests and their head SHAs. Wait for old queued and running
+evaluators to finish before starting replacement runs. A full revert can restore an
+older sweep that skips settled results. For every affected head, rerun a completed CI
+workflow listed under `workflow_run` and confirm that the default branch's aggregator
+evaluates that SHA after the rollback. Check the newest `required-checks` status and its
+target run before merging. A quota-only result must now fail. Record verified SHAs, resume
+with any missing ones after interruptions, and repeat the check for heads that changed.
+Never run a pull request's own evaluator with permission to post statuses.
 
 In `--once` mode, `decide()` inspects both workflow runs and check runs for the commit SHA.
 Workflow runs of `required-aggregator.yml` are excluded (`--exclude-workflow`), and for each
 workflow path the highest run ID stands for it. While any workflow run is not `completed`, the
 decision is `pending` unless its `created_at` age exceeds `--bound 19800`, in which case it is
 `failure` (`deadline of 19800s passed; still running: ...`). Once all workflow runs have
-completed, `decide()` evaluates the check runs, ignoring its own check-run names (`--ignore-check
-"Evaluate required checks"` and legacy `--ignore-check required-checks`). Any remaining pending
+completed, `decide()` excludes suites belonging to the aggregator workflow by path and suite ID.
+A matching check name alone cannot excuse a failure or pending run. An ignored success cannot
+supply positive verification. Any remaining pending
 check run (such as a non-Actions status check) yields `pending` for the scheduled sweep to
 re-evaluate. Otherwise every check run must have concluded `success`, and the newest run of
 every workflow must have concluded `success`, `skipped` or `neutral`: a `startup_failure`
-creates no check run, and a cancelled run never registers the jobs that waited on others. The newest run of a check
-name stands for it, since `Validate PR Milestone & Metadata` runs once per pull request edit.
+creates no check run, and a cancelled run never registers the jobs that waited on others.
+The newest run for each app, suite and check name counts. A rerun of
+`Validate PR Milestone & Metadata` after a pull request edit can replace its earlier result.
+A quota notice cannot clear a failed or unfinished review, even from the same
+app on the same commit. The gate keeps the last actual result until the app
+replaces it. A previous success does not count as a fresh review when the
+newest result is a quota notice. Checks from other apps remain independent.
 Check runs whose check suite belongs to an older workflow run of the same path on the commit are
 dropped before that, so a superseded run's jobs count even when their names differ from the
 newer run's (`superseded_suites()`).
@@ -162,19 +193,47 @@ went red on that skip. The workflow run's own conclusion still gates, so a faile
 downstream run still fails, and a skipped job in a `push` or `pull_request` run still fails. The list holds
 `Semgrep SAST` and `Trivy Filesystem CVE Scan`, whose skips the Security Scan Gate judges, and
 `verify-tool-release`, which `release-please.yml` runs only on the push to `main` that creates a
-release, or on a dispatch that names a tag. Every other push to `main` skips it, and main commit
-3392531 went red on that skip. `tests/test_gates_refuse_skipped.py` fails when the list differs
+release, or on a dispatch that names a tag (every other push to `main` skips it, and main commit
+3392531 went red on that skip). `tests/test_gates_refuse_skipped.py` fails when the list differs
 from the detector-gated jobs in `security-scans.yml` plus the release-gated jobs in
-`release-please.yml`, and when a listed check that failed or was cancelled passes. The gate also
-fails when it finds no other check run. `tests/test_required_checks_once.py` tests `decide()`
-across positive, negative, pending, boundary (`bound` vs `bound + 1` s), never-finishing build,
-excluded workflow, ignored check-name, non-Actions pending, superseded-suite and downstream-skip cases, plus end-to-end
-`--once --post-status` invocations against a stubbed `gh`.
+`release-please.yml`, and when a listed check that failed or was cancelled passes. External review
+quota and rate-limit outcomes are never listed in `--allow-skip`: `is_quota_limited()` in
+`scripts/required_checks_gate.py` accepts a non-`success` external review check run only when its
+status is `completed` and every field projected by `CHECK_RUNS_JQ` matches one of three verified
+notices — `Sourcery review` (`app.id` `48477`, `app.slug` `sourcery-ai`, conclusion `skipped`,
+`output.title` `⏭️ Skipped`, and `output.summary` first line `"Sorry @<login>, Sourcery didn't
+review this pull request. You've used all 10,000 of your free open source reviewed lines for this
+month."`), the same Sourcery check when that first line instead reports a pull request over the
+Open Source limit of 2,500 lines, with or without the link to the plans, or `CodeRabbit`
+(`app.id` `347564`, `app.slug` `coderabbitai`, conclusion `neutral`, `output.title`
+`Review rate limited`, and `output.summary` first line
+`"Result: Rate limited - Review rate limited"`). Any other conclusion, non-completed status,
+missing field, wrong app, wrong title or quota lookalike fails the gate. So do Sourcery's other
+skip reasons, such as its weekly review budget, and any review that failed. A pull request over
+the line limit still needs its CodeRabbit round and a review of the exact head. The gate also
+requires at least one successful check besides itself. It waits for both Sourcery and CodeRabbit
+to report on every commit that is not yet on the default branch, whichever event started the
+aggregator; if it cannot tell, it waits. Commits already on main do not need PR reviews.
+Active suites with the same job name are evaluated separately. The status reports skipped
+checks and accepted review limits separately from successes. Skips and quota notices alone cannot pass. `tests/test_required_checks_once.py` tests `decide()`,
+`is_quota_limited()` and `CHECK_RUNS_JQ` across positive, negative, pending, boundary (`bound` vs
+`bound + 1` s), never-finishing build, excluded workflow, ignored check-name, non-Actions pending,
+superseded-suite, downstream-skip, quota-lookalike and `gh api --jq` projection cases, plus
+end-to-end `--once --post-status` invocations against a stubbed `gh`.
+
+When moving an Actions job from name-based polling, add
+`--exclude-workflow .github/workflows/<caller>.yml` with its exact workflow path if it polls
+its own commit. The `--self` option names the status context. It cannot identify a workflow.
+The script reports a missing exclusion immediately when the repository and active run ID
+match the caller. Local invocations need no caller exclusion.
 
 `scripts/required_checks_gate.py` also retains its standalone polling wait mode for CLI callers,
-where two forge behaviours are handled and tested in `tests/test_gates_refuse_skipped.py`. A job
+which needs both `checks: read` and `actions: read` to inspect check suites and workflow runs.
+It requires both reviews when the commit has a `pull_request` run; `--pull-request` and
+`--no-pull-request` decide it either way. `--timeout` bounds the wait; `--bound` applies to `--once` only.
+Two forge behaviours are handled and tested in `tests/test_gates_refuse_skipped.py`. A job
 that `needs` another one registers its check run only when queued, so wait mode passes only after
-two consecutive polls see the same check names with none pending. And the forge has left a
+two consecutive polls see the same app, suite and check identities with none pending. And the forge has left a
 finished check run at `in_progress` (the Gitleaks run on `e685ec1`, 2026-10-11); `finished()`
 counts a run with both a conclusion and a `completed_at` timestamp as completed in both modes.
 
