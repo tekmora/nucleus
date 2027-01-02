@@ -144,12 +144,14 @@ to at most 140 characters), and exits 0 whenever the status was posted so a fail
 never paints the default branch's rollup red through `workflow_run`. If fetching or posting fails,
 the script attempts to post `pending` (`evaluation failed: ...`) and exits 1. On the scheduled
 sweep, `--only-if-pending` evaluates each head again and skips a duplicate post only when the
-newest `required-checks` status matches the new terminal result. A later review failure replaces
+newest `required-checks` status has the same terminal result, or is `pending` with the same
+description. The forge accepts at most 1,000 statuses per commit and context, which a head that
+waits for days would otherwise use up. A later review failure replaces
 an earlier success, and a passing rerun can clear a failure.
 
-A sweep costs one request to list the heads and at least three per head: its workflow
-runs, its check runs and its status, each one more for every further 100 entries. Six sweeps an hour stay below
-the `GITHUB_TOKEN` limit of 1,000 requests per hour and repository up to about 50 heads, less what
+A sweep costs one request to list the heads and at least four per head: its position on the
+default branch, its workflow runs, its check runs and its status, each list one more for every further 100 entries. Six sweeps an hour stay below
+the `GITHUB_TOKEN` limit of 1,000 requests per hour and repository up to about 40 heads, less what
 other workflows use. Above that, requests fail and the evaluation exits 1 without posting a
 success. Lengthen the `schedule` interval before the number of open pull requests gets there.
 
@@ -212,7 +214,7 @@ skip reasons, such as its weekly review budget, and any review that failed. A pu
 the line limit still needs its CodeRabbit round and a review of the exact head. The gate also
 requires at least one successful check besides itself. It waits for both Sourcery and CodeRabbit
 to report on every commit that is not yet on the default branch, whichever event started the
-evaluation; if it cannot tell, it waits. Commits already on main do not need PR reviews.
+aggregator; if it cannot tell, it waits. Commits already on main do not need PR reviews.
 Active suites with the same job name are evaluated separately. The status reports skipped
 checks and accepted review limits separately from successes. Skips and quota notices alone cannot pass. `tests/test_required_checks_once.py` tests `decide()`,
 `is_quota_limited()` and `CHECK_RUNS_JQ` across positive, negative, pending, boundary (`bound` vs
@@ -228,6 +230,8 @@ match the caller. Local invocations need no caller exclusion.
 
 `scripts/required_checks_gate.py` also retains its standalone polling wait mode for CLI callers,
 which needs both `checks: read` and `actions: read` to inspect check suites and workflow runs.
+It requires both reviews when the commit has a `pull_request` run or the caller passes
+`--pull-request`. `--timeout` bounds the wait; `--bound` applies to `--once` only.
 Two forge behaviours are handled and tested in `tests/test_gates_refuse_skipped.py`. A job
 that `needs` another one registers its check run only when queued, so wait mode passes only after
 two consecutive polls see the same app, suite and check identities with none pending. And the forge has left a

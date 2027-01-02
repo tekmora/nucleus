@@ -23,7 +23,8 @@
 #
 # Self-exclusion: scripts/required_checks_gate.py --once ignores this workflow's own runs
 # (--exclude-workflow .github/workflows/required-aggregator.yml) and its check-run names
-# (--ignore-check "Evaluate required checks" and legacy --ignore-check required-checks).
+# (--ignore-check "Evaluate required checks", "List required check targets" and the legacy
+# required-checks).
 # Skipped checks pass only when named with --allow-skip (Semgrep SAST, Trivy Filesystem CVE Scan,
 # verify-tool-release), when their suite belongs to a downstream workflow_run or schedule workflow,
 # or when scripts/required_checks_gate.py positively matches a completed Sourcery quota or line-limit skip
@@ -108,7 +109,6 @@ jobs:
       checks: read
       actions: read
       statuses: write
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,7 +120,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DEFAULT_BRANCH: ${{ github.ref_name }}
           SHA: ${{ matrix.sha }}
           TARGET_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -131,9 +131,13 @@ jobs:
           fi
           # Only a commit already on the default branch needs no review. The triggering event
           # cannot tell: a run started by hand can settle a branch before its pull request opens.
-          position=$(
-            gh api "repos/${REPO}/compare/${DEFAULT_BRANCH}...${SHA}?per_page=1" --jq .status
-          ) || position=unknown
+          # Every trigger of this workflow runs on the default branch, so GITHUB_SHA is its head.
+          position=identical
+          if [[ "${SHA}" != "${GITHUB_SHA}" ]]; then
+            position=$(
+              gh api "repos/${REPO}/compare/${DEFAULT_BRANCH}...${SHA}?per_page=1" --jq .status
+            ) || position=unknown
+          fi
           if [[ "${position}" != "identical" && "${position}" != "behind" ]]; then
             extra_args+=(--pull-request)
           fi

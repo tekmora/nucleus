@@ -1524,16 +1524,60 @@ def test_distinct_workflows_keep_same_app_failures():
 
 
 def test_poll_keeps_waiting_for_a_missing_review(monkeypatch, capsys):
+    """The reason must survive every further poll, so an odd last poll still names the review."""
     ci, sourcery, rabbit = _check("CI"), _sourcery_quota_check(), _coderabbit_rate_limit_check()
     polls = [[ci, sourcery]] * 3
     monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [_wf(event="pull_request")])
     monkeypatch.setattr(gate, "fetch", lambda *_: polls.pop(0) if polls else [ci, sourcery, rabbit])
     args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
     assert gate.main(args) == 0
-    assert "waiting on 1: CodeRabbit" in capsys.readouterr().out
+    assert "waiting on CodeRabbit" in capsys.readouterr().out
     monkeypatch.setattr(gate, "fetch", lambda *_: [ci, sourcery])
-    assert gate.main([*args, "--timeout", "1"]) == 1
-    assert "still pending: CodeRabbit" in capsys.readouterr().err
+    for timeout in ("1", "2", "3"):
+        assert gate.main([*args, "--timeout", timeout]) == 1
+        assert "still pending: waiting on CodeRabbit" in capsys.readouterr().err
+
+
+def test_poll_requires_reviews_on_request(monkeypatch, capsys):
+    """A branch tested before its pull request opens has no pull_request run."""
+    monkeypatch.setattr(gate, "fetch_workflow_runs", lambda *_: [_wf(event="workflow_dispatch")])
+    monkeypatch.setattr(gate, "fetch", lambda *_: [_check("CI")])
+    args = ["--repo", "o/r", "--ref", "head", "--self", "required-checks", "--interval", "0"]
+    assert gate.main([*args, "--timeout", "1"]) == 0
+    assert gate.main([*args, "--timeout", "1", "--pull-request"]) == 1
+    assert "waiting on Sourcery review, CodeRabbit" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("previous", "state", "duplicate"),
+    [
+        (None, "pending", False),
+        (("pending", "waiting on CodeRabbit"), "pending", True),
+        (("pending", "waiting on 1: ci"), "pending", False),
+        (("success", "waiting on CodeRabbit"), "pending", False),
+        (("success", "16 check runs passed"), "success", True),
+        (("pending", "waiting on CodeRabbit"), "success", False),
+    ],
+)
+def test_sweep_repeats_no_status(previous, state, duplicate):
+    """A head that waits for days would otherwise reach the forge's status limit."""
+    assert gate.is_duplicate_status(previous, state, "waiting on CodeRabbit") is duplicate
+
+
+def test_sweep_does_not_post_the_same_wait_twice(tmp_path):
+    check = json.dumps({**_check("CI"), "app": {"id": 15368, "slug": "github-actions"}}) + "\n"
+    status = {"id": 5, "context": "required-checks", "state": "pending"}
+    for seen, posts in (("waiting on Sourcery review, CodeRabbit", 0), ("waiting on 1: CI", 1)):
+        case = tmp_path / str(posts)
+        case.mkdir()
+        _, calls = _run_once_with_stub(
+            case,
+            wf_lines=json.dumps(_wf(event="pull_request")) + "\n",
+            check_lines=check,
+            statuses_lines=json.dumps({**status, "description": seen}) + "\n",
+            extra_args=["--only-if-pending"],
+        )
+        assert sum("POST" in call for call in calls) == posts
 
 
 @pytest.mark.parametrize("event", ["workflow_run", "schedule", "push"])
@@ -1560,6 +1604,7 @@ def test_aggregator_requires_reviews_unless_the_commit_is_on_main(
         "REPO": "o/r",
         "EVENT_NAME": event,
         "DEFAULT_BRANCH": "main",
+        "GITHUB_SHA": "b" * 40,
         "SHA": "a" * 40,
         "TARGET_URL": "https://example.com/run",
     }
@@ -1570,3 +1615,12 @@ def test_aggregator_requires_reviews_unless_the_commit_is_on_main(
     assert f"repos/o/r/compare/main...{'a' * 40}" in (tmp_path / "gh.txt").read_text(
         encoding="utf-8"
     )
+    (tmp_path / "gh.txt").unlink()
+    subprocess.run(
+        ["bash", "-c", step["run"]], env={**env, "GITHUB_SHA": env["SHA"]}, check=True, timeout=30
+    )
+    args = (tmp_path / "args.txt").read_text(encoding="utf-8").splitlines()
+    assert "--pull-request" not in args
+    assert not (tmp_path / "gh.txt").exists(), "the default branch's head needs no lookup"
+    # A schedule event's payload does not promise a repository object; the ref is always set.
+    assert step["env"]["DEFAULT_BRANCH"] == "${{ github.ref_name }}"

@@ -410,14 +410,14 @@ def decide(
     return "success", _truncate(success_description(checks))
 
 
-def latest_status(repo: str, ref: str, context: str, timeout: float) -> str | None:
-    """Return the newest status state for the requested commit and context."""
+def latest_status(repo: str, ref: str, context: str, timeout: float) -> tuple[str, str] | None:
+    """Return the newest state and description for the requested commit and context."""
     out = _gh_api(
         [
             "--paginate",
             f"repos/{repo}/commits/{ref}/statuses?per_page=100",
             "--jq",
-            ".[] | {id, context, state}",
+            ".[] | {id, context, state, description}",
         ],
         timeout,
     )
@@ -426,7 +426,14 @@ def latest_status(repo: str, ref: str, context: str, timeout: float) -> str | No
     if not matching:
         return None
     newest = max(matching, key=lambda s: s.get("id", 0))
-    return newest.get("state")
+    return newest.get("state") or "", newest.get("description") or ""
+
+
+def is_duplicate_status(previous: tuple[str, str] | None, state: str, description: str) -> bool:
+    """The forge caps statuses per commit, so a long wait must not repeat the same one."""
+    if previous is None or previous[0] != state:
+        return False
+    return state != "pending" or previous[1] == description
 
 
 def post_status(
@@ -497,9 +504,9 @@ def run_once(args: argparse.Namespace) -> int:
         wf_runs = fetch_workflow_runs(args.repo, args.ref, args.fetch_timeout)
         check_runs = fetch(args.repo, args.ref, args.fetch_timeout)
         state, description = decision_for_args(args, check_runs, wf_runs)
-        if args.only_if_pending and state in {"success", "failure"}:
+        if args.only_if_pending:
             previous = latest_status(args.repo, args.ref, args.self_name, args.fetch_timeout)
-            if previous == state:
+            if is_duplicate_status(previous, state, description):
                 print(f"{args.ref}: {args.self_name} already settled as {state}; skipping post")
                 return 0
     except (FetchError, ValueError, KeyError) as exc:
@@ -576,7 +583,11 @@ def wait(args: argparse.Namespace) -> tuple[list[dict] | None, str]:
             state, message = decision_for_args(args, checks, workflows)
             if state != "pending":
                 return runs, "" if state == "success" else message
-            waiting = missing_reviews(runs)
+            reason = f"still pending: {message}"
+            print(message, flush=True)
+            if not _sleep_until(deadline, args.interval):
+                break
+            continue
         if waiting:
             print(f"waiting on {len(waiting)}: {', '.join(waiting)}", flush=True)
         else:
@@ -608,7 +619,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fetch-timeout", type=int, default=60)
     parser.add_argument("--once", action="store_true")
     parser.add_argument(
-        "--pull-request", action="store_true", help="Require both review apps in one-shot mode."
+        "--pull-request",
+        action="store_true",
+        help="Require both review apps even when no pull_request run exists.",
     )
     parser.add_argument("--bound", type=int, default=19800)
     parser.add_argument(
@@ -629,8 +642,6 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
-    if args.pull_request and not args.once:
-        parser.error("--pull-request requires --once")
     if args.once:
         return run_once(args)
     runs, reason = wait(args)
