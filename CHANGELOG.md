@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2](https://github.com/tekmora/nucleus/compare/nucleus-v0.5.1...nucleus-v0.5.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **ci:** distinguish review quota notices from missing checks ([#295](https://github.com/tekmora/nucleus/issues/295)) ([81789e3](https://github.com/tekmora/nucleus/commit/81789e308ecc857bcbe3496598e4ec478de6a4e7)), refs [#300](https://github.com/tekmora/nucleus/issues/300) [#284](https://github.com/tekmora/nucleus/issues/284)
+* **ci:** pass downstream skipped jobs and drop superseded suites ([#278](https://github.com/tekmora/nucleus/issues/278)) ([2b1fc8b](https://github.com/tekmora/nucleus/commit/2b1fc8b3d852af435019fe7b38db4a6c4a743a91))
+
 ## [0.5.1](https://github.com/cordanaLLM/nucleus/compare/nucleus-v0.5.0...nucleus-v0.5.1) (2026-10-24)
 
 
